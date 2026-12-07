@@ -294,6 +294,15 @@ export function deterministicTriage(message: string, location?: string, hasAttac
       why: 'Unqualified movement or medication can worsen an unknown condition.',
     })
   }
+  if (category === 'fire') {
+    actions.push({
+      step: 'Get everyone out, stay low under the smoke, and do not re-enter — leave firefighting to the fire service.',
+      owner: 'caller',
+      urgency: 'immediate',
+      channel: 'in person',
+      why: 'Smoke inhalation and re-entry kills more people than flames do. Only trained crews should enter.',
+    })
+  }
   if (category === 'fraud') {
     actions.push({
       step: 'Call 1930 (cyber-fraud) and freeze the affected account or UPI handle.',
@@ -349,6 +358,7 @@ export function emergencyRouting(category: ActionPlan['category'], severity: Act
   }
   if (category === 'medical') routes.push({ number: '108', label: 'Ambulance', primary: severity === 'CRITICAL' })
   if (category === 'fire') routes.push({ number: '101', label: 'Fire and rescue', primary: severity === 'CRITICAL' })
+  if (category === 'safety') routes.push({ number: '1091', label: "Women's helpline", primary: false })
   if (category === 'fraud') routes.push({ number: '1930', label: 'Cyber-fraud reporting', primary: true })
   if (category === 'disaster') routes.push({ number: '1078', label: 'Disaster control room', primary: true })
   if (category === 'civic') routes.push({ number: '1533', label: 'Municipal grievance line', primary: true })
