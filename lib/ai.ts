@@ -123,7 +123,7 @@ export async function generateStructured<S extends z.ZodType>(options: {
   return null
 }
 
-export type ModelFailureSignal = 'auth' | 'region' | 'quota' | 'model-unavailable' | 'timeout' | 'unknown'
+export type ModelFailureSignal = 'auth' | 'region' | 'quota' | 'model-unavailable' | 'network' | 'timeout' | 'unknown'
 
 /** Classify a provider error into something an operator can act on. */
 export function classifyModelFailure(message: string): ModelFailureSignal {
@@ -131,6 +131,7 @@ export function classifyModelFailure(message: string): ModelFailureSignal {
   if (/not supported in your country|region|FAILED_PRECONDITION.*location/i.test(message)) return 'region'
   if (/quota|RESOURCE_EXHAUSTED|429|rate limit/i.test(message)) return 'quota'
   if (/no longer available|not found|404|is not supported|model.*does not exist/i.test(message)) return 'model-unavailable'
+  if (/cannot connect|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|socket disconnected|network|fetch failed|certificate/i.test(message)) return 'network'
   if (/timeout|timed out|abort/i.test(message)) return 'timeout'
   return 'unknown'
 }
@@ -145,6 +146,8 @@ function actionableReason(message: string): string {
       return 'Gemini rate limit or free-tier quota exhausted. Wait for the reset window or raise the quota.'
     case 'model-unavailable':
       return 'The configured Gemini model is unavailable for this key. Set SENTINEL_MODEL to a model your project can use (see /api/health).'
+    case 'network':
+      return 'This environment cannot reach the Gemini API (no outbound network egress to generativelanguage.googleapis.com). Allow that host, or run the console in offline/demo mode.'
     case 'timeout':
       return 'Gemini did not answer within the response budget. Deterministic evidence is shown instead.'
     default:
