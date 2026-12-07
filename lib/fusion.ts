@@ -70,8 +70,15 @@ export function fuseAssessment(input: {
     fields.push(...model.ocrFields)
     findings.push(...model.aiFindings)
     if (model.tamperIndicators.length) {
+      // One visual indicator lowers confidence and forces manual review; it
+      // takes two independent indicators to call something likely fake, so a
+      // single model opinion cannot brand a document forged.
       findings.push(...model.tamperIndicators.map((indicator) => `Tamper signal: ${indicator}`))
-      blockers.push(...model.tamperIndicators.map((indicator) => `Visual tamper signal: ${indicator}`))
+      if (model.tamperIndicators.length < 2) {
+        blockers.push(`Visual tamper signal requires officer confirmation: ${model.tamperIndicators[0]}`)
+      } else {
+        blockers.push(...model.tamperIndicators.map((indicator) => `Visual tamper signal: ${indicator}`))
+      }
     }
   }
 

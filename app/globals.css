@@ -1973,7 +1973,12 @@ hr.rule {
   }
 
   .table-row {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .table-row > span {
+    justify-content: flex-start !important;
   }
 
   .table-row.head {

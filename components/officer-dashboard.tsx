@@ -283,19 +283,30 @@ export function OfficerDashboard({ user, deployment }: { user: SessionInfo; depl
       setResult(data as ScreeningResult)
       setLatencies((current) => [...current.slice(-19), Math.round(performance.now() - started)])
 
-      void fetch('/api/cases', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fileName: file.name.slice(0, 120),
-          fileType: file.type,
-          documentType,
-          status: 'REVIEW',
-          score: data.confidence,
-          verdict: data.verdict,
-          documentHash: data.documentHashFull,
-        }),
-      })
+      // Await the case write so a failure is visible instead of silent.
+      try {
+        const caseResponse = await fetch('/api/cases', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fileName: file.name.slice(0, 120),
+            fileType: file.type,
+            documentType,
+            status: 'REVIEW',
+            score: Math.round(data.confidence),
+            verdict: data.verdict,
+            documentHash: data.documentHashFull,
+          }),
+        })
+        if (!caseResponse.ok) {
+          const caseError = await caseResponse.json().catch(() => null)
+          announce(
+            `Screening finished, but the case could not be added to the queue: ${caseError?.error ?? `HTTP ${caseResponse.status}`}`,
+          )
+        }
+      } catch {
+        announce('Screening finished, but the case could not be saved to the queue. The result above is still valid.')
+      }
     } catch (error) {
       announce(
         error instanceof DOMException && error.name === 'AbortError'

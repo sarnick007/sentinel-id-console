@@ -210,3 +210,18 @@ capability flags — never secret values.
 4. **No independent penetration test.** This review is a self-assessment. A
    production launch should add external testing, DLP review and a DPIA under the
    DPDP Act, 2023.
+
+## Evidence-fusion gate (verified in isolation)
+
+| Scenario | Deterministic score | Model says | Result |
+| --- | --- | --- | --- |
+| Strong evidence, honest model | 82 | GENUINE 95 | **GENUINE 87** — capped at `det + 12`, i.e. the model's extra 8 points were discounted |
+| Strong evidence, model cannot exceed ceiling | 82 | GENUINE 95 | confidence never exceeds 94 even with a perfect model |
+| Model overclaims on weak evidence | 20 | GENUINE 99 | **MANUAL_REVIEW 30** — verdict gate rejects it |
+| One visual tamper indicator | 82 | GENUINE 88 | **MANUAL_REVIEW 84** — single model opinion cannot brand a document forged |
+| Two independent tamper indicators | 82 | GENUINE 88 | **LIKELY_FAKE**, risk **HIGH** |
+| Model unavailable | 82 | — | **MANUAL_REVIEW** capped at 55, with the reason stated |
+
+This is the core claim of the product made falsifiable: a confident model cannot
+manufacture a "genuine" verdict, and a single model observation cannot manufacture
+a fraud verdict.
