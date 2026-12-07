@@ -86,7 +86,8 @@ input ─┬─ text ────────────┐
 3. **Missing identifier evidence forces manual review** — a well-lit photo of a genuine-looking card is never called "genuine".
 4. **The model's own transcription is untrusted**: when OCR is unavailable, Gemini transcribes, and the checksums decide. A hallucinated digit fails.
 5. **Claims are typed**: every verification row carries `verified-deterministically`, `needs-issuer-check`, `conflicting` or `unverified`. No silent certainty.
-6. **Honest degradation is visible**: no key → *Offline engine* chip; no DB → demo sessions; OCR unavailable → stated on the result card.
+6. **Honest degradation is visible**: no key → *Offline engine* chip; no DB → demo sessions; OCR unavailable → stated on the result card (and shown as an *engine offline* warning rather than evidence against the document).
+7. **The gate itself is published**: `docs/SECURITY.md` contains the fusion test matrix — strong evidence + honest model → `GENUINE 87`; model overclaiming on weak evidence → `MANUAL_REVIEW 30`; one tamper indicator → `MANUAL_REVIEW`; two independent indicators → `LIKELY_FAKE`.
 
 ---
 
