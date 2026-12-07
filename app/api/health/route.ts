@@ -1,4 +1,4 @@
-import { aiStatus } from '@/lib/ai'
+import { aiDiagnostics, aiStatus } from '@/lib/ai'
 import { runtimeConfig } from '@/lib/env'
 import { jsonOk } from '@/lib/http'
 import { databaseHealthy } from '@/lib/db'
@@ -25,6 +25,7 @@ export async function GET() {
     time: new Date().toISOString(),
     mode: config.mode,
     model: config.primaryModel,
+    ai: { status: ai, ...aiDiagnostics() },
     capabilities,
     warnings: [
       ...(config.sessionSecretEphemeral ? ['Ephemeral session secret: demo sessions reset on redeploy/restart.'] : []),

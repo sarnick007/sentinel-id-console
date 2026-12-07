@@ -1,5 +1,5 @@
 import { appendAudit } from '@/lib/audit'
-import { aiStatus, generateStructured } from '@/lib/ai'
+import { aiDiagnostics, aiStatus, generateStructured } from '@/lib/ai'
 import { jsonError, jsonOk, clientKey, isCrossSiteMutation } from '@/lib/http'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { getSession } from '@/lib/session'
@@ -106,6 +106,7 @@ Produce the structured triage action plan. Determine the language of the input y
   }
 
   const offline = plan === null
+  const offlineReason = offline && aiStatus() === 'ready' ? aiDiagnostics().lastFailureReason : undefined
   if (!plan) plan = fallbackPlan(message, location, Boolean(file))
 
   // Merge deterministic verification: machine-checkable claims always win over
@@ -132,8 +133,9 @@ Produce the structured triage action plan. Determine the language of the input y
     provider,
     model,
     offline,
+    offlineReason,
     latencyMs,
-    meta: { ai: aiStatus(), mode: config.mode, anonymous: !session },
+    meta: { ai: aiStatus(), mode: config.mode, anonymous: !session, diagnostics: aiDiagnostics() },
   })
 }
 

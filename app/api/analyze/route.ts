@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { appendAudit } from '@/lib/audit'
-import { aiStatus, generateStructured } from '@/lib/ai'
+import { aiDiagnostics, aiStatus, generateStructured } from '@/lib/ai'
 import {
   ALLOWED_MIME,
   DOCUMENT_RULES,
@@ -238,7 +238,10 @@ Apply these document-specific checks: ${DOCUMENT_RULES[documentType.data].join('
       model = toModelAssessment(result.object)
       modelMeta = { provider: result.provider, model: result.model }
     } else {
-      aiUnavailableReason = 'Gemini did not return a structured assessment within the response budget. Deterministic evidence is shown instead.'
+      // Prefer the provider-specific, actionable reason (bad key, quota, model).
+      aiUnavailableReason =
+        aiDiagnostics().lastFailureReason ??
+        'Gemini did not return a structured assessment within the response budget. Deterministic evidence is shown instead.'
     }
   }
 
@@ -281,6 +284,6 @@ Apply these document-specific checks: ${DOCUMENT_RULES[documentType.data].join('
     },
     latencyMs: Date.now() - startedAt,
     retention: 'none',
-    meta: { mode: config.mode, ai: aiStatus(), modelConfigured: config.primaryModel },
+    meta: { mode: config.mode, ai: aiStatus(), modelConfigured: config.primaryModel, diagnostics: aiDiagnostics() },
   })
 }

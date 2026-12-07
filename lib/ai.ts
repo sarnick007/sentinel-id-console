@@ -37,12 +37,19 @@ function googleProvider() {
 const vercelGatewayKey = () =>
   process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN || undefined
 
-/** Ordered model attempts, strongest first. */
+/**
+ * Ordered model attempts, strongest first. The list is de-duplicated so a
+ * deprecated or renamed model only costs one failed attempt, and extra ids can
+ * be supplied via SENTINEL_MODEL_FALLBACKS without a redeploy of this file.
+ */
 export function modelAttempts(): ModelAttempt[] {
   const attempts: ModelAttempt[] = []
   if (googleProvider()) {
-    attempts.push({ model: config.primaryModel, provider: 'google' })
-    attempts.push({ model: config.fallbackModel, provider: 'google' })
+    for (const model of [config.primaryModel, config.fallbackModel, ...config.extraModels]) {
+      if (!attempts.some((attempt) => attempt.model === model && attempt.provider === 'google')) {
+        attempts.push({ model, provider: 'google' })
+      }
+    }
   }
   if (vercelGatewayKey()) {
     attempts.push({ model: config.primaryModel, provider: 'gateway' })
@@ -100,12 +107,61 @@ export async function generateStructured<S extends z.ZodType>(options: {
       return { object: output as z.infer<S>, model: attempt.model, provider: attempt.provider, latencyMs: Date.now() - started }
     } catch (error) {
       lastError = error
-      console.warn(`[ai] attempt failed (${attempt.provider}/${attempt.model})`, error instanceof Error ? error.message : error)
+      const message = error instanceof Error ? error.message : String(error)
+      const signal = classifyModelFailure(message)
+      console.warn(`[ai] attempt failed (${attempt.provider}/${attempt.model}) [${signal}]: ${message.slice(0, 240)}`)
+      // A bad key or an unavailable region never recovers by trying the next
+      // model; stop early so the officer is not left waiting.
+      if (signal === 'auth' || signal === 'region') break
     }
   }
 
-  console.error('[ai] all model attempts failed', lastError instanceof Error ? lastError.message : lastError)
+  const reason = lastError instanceof Error ? lastError.message : String(lastError ?? 'unknown error')
+  console.error('[ai] all model attempts failed', reason.slice(0, 300))
+  lastFailureReason = actionableReason(reason)
+  lastFailureAt = Date.now()
   return null
+}
+
+export type ModelFailureSignal = 'auth' | 'region' | 'quota' | 'model-unavailable' | 'timeout' | 'unknown'
+
+/** Classify a provider error into something an operator can act on. */
+export function classifyModelFailure(message: string): ModelFailureSignal {
+  if (/API key not valid|API_KEY_INVALID|invalid api key|unauthenticated|401/i.test(message)) return 'auth'
+  if (/not supported in your country|region|FAILED_PRECONDITION.*location/i.test(message)) return 'region'
+  if (/quota|RESOURCE_EXHAUSTED|429|rate limit/i.test(message)) return 'quota'
+  if (/no longer available|not found|404|is not supported|model.*does not exist/i.test(message)) return 'model-unavailable'
+  if (/timeout|timed out|abort/i.test(message)) return 'timeout'
+  return 'unknown'
+}
+
+function actionableReason(message: string): string {
+  switch (classifyModelFailure(message)) {
+    case 'auth':
+      return 'Gemini rejected the API key (invalid or revoked). Update GOOGLE_GENERATIVE_AI_API_KEY on this deployment.'
+    case 'region':
+      return 'Gemini is not available from this deployment region. Move the deployment or use a supported region.'
+    case 'quota':
+      return 'Gemini rate limit or free-tier quota exhausted. Wait for the reset window or raise the quota.'
+    case 'model-unavailable':
+      return 'The configured Gemini model is unavailable for this key. Set SENTINEL_MODEL to a model your project can use (see /api/health).'
+    case 'timeout':
+      return 'Gemini did not answer within the response budget. Deterministic evidence is shown instead.'
+    default:
+      return 'Gemini analysis failed. Deterministic evidence is shown instead.'
+  }
+}
+
+/** Last actionable failure, surfaced in the UI/health endpoint (never secrets). */
+let lastFailureReason: string | undefined
+let lastFailureAt: number | undefined
+
+export function aiDiagnostics() {
+  return {
+    attempts: modelAttempts().map((attempt) => `${attempt.provider}:${attempt.model}`),
+    lastFailureReason,
+    lastFailureAt: lastFailureAt ? new Date(lastFailureAt).toISOString() : undefined,
+  }
 }
 
 export async function generateTextSafe(options: {

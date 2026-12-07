@@ -389,7 +389,7 @@ export function TriageConsole({ anonymous = true }: { anonymous?: boolean }) {
 
           <div className="spread">
             <span className="row" style={{ gap: 6 }}>
-              <span className={`chip ${result.offline ? 'warn' : 'accent'}`}>
+              <span className={`chip ${result.offline ? 'warn' : 'accent'}`} title={result.offline ? result.offlineReason : undefined}>
                 {result.offline ? 'offline rules fallback' : `Gemini · ${result.model}`}
               </span>
               <span className="chip">{result.latencyMs} ms</span>
@@ -403,6 +403,13 @@ export function TriageConsole({ anonymous = true }: { anonymous?: boolean }) {
               )}
             </span>
           </div>
+
+          {result.offline && result.offlineReason && (
+            <p className="banner warn" role="status" style={{ display: 'block' }}>
+              <AlertTriangle size={13} style={{ verticalAlign: '-2px', marginRight: 6 }} />
+              Gemini did not answer: {result.offlineReason}
+            </p>
+          )}
 
           <p className="disclaimer">
             <ShieldCheck size={12} style={{ verticalAlign: '-2px', marginRight: 5 }} />

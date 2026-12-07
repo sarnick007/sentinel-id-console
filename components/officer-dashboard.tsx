@@ -987,6 +987,10 @@ export function OfficerDashboard({ user, deployment }: { user: SessionInfo; depl
                     <dd>{deployment.databaseConfigured ? 'Postgres configured' : 'Not configured — in-memory demo store'}</dd>
                     <dt>Gemini</dt>
                     <dd>{deployment.aiConfigured ? 'Credential present — Gemini live' : 'No credential — deterministic engine only'}</dd>
+                    <dt>Model chain</dt>
+                    <dd className="mono" style={{ fontSize: 11.5 }}>
+                      {deployment.aiConfigured ? 'see /api/health for the resolved attempt order' : 'n/a'}
+                    </dd>
                     <dt>Session secret</dt>
                     <dd>{deployment.sessionSecretEphemeral ? 'Ephemeral (resets on restart)' : 'Configured'}</dd>
                     <dt>Demo login</dt>

@@ -38,6 +38,8 @@ export type RuntimeConfig = {
   aiConfigured: boolean
   primaryModel: string
   fallbackModel: string
+  /** Additional model ids tried in order after the primary pair. */
+  extraModels: string[]
   /** Public base URL when configured, otherwise inferred per request. */
   publicUrl: string | null
   /** Allow anonymous, non-persisted triage from the public landing page. */
@@ -47,8 +49,22 @@ export type RuntimeConfig = {
   maxUploadBytes: number
 }
 
-const DEFAULT_PRIMARY_MODEL = 'google/gemini-2.5-flash'
+/**
+ * Default model pair. Gemini 2.5 Flash was deprecated for new API keys in late
+ * 2026, so current Flash models are tried first and the still-available 2.5
+ * Flash-Lite is the fallback. Override with SENTINEL_MODEL /
+ * SENTINEL_FALLBACK_MODEL — the deployed console shows the resolved pair in
+ * /api/health so a stale default is visible rather than silent.
+ */
+const DEFAULT_PRIMARY_MODEL = 'google/gemini-3.5-flash-lite'
 const DEFAULT_FALLBACK_MODEL = 'google/gemini-2.5-flash-lite'
+
+/** Optional extra attempts, tried in order after the primary pair. */
+const parseModelList = (value?: string | null) =>
+  (value ?? '')
+    .split(',')
+    .map((model) => model.trim())
+    .filter(Boolean)
 
 export function runtimeConfig(): RuntimeConfig {
   const databaseUrl = trimmed(process.env.DATABASE_URL) || null
@@ -89,6 +105,7 @@ export function runtimeConfig(): RuntimeConfig {
     aiConfigured,
     primaryModel: trimmed(process.env.SENTINEL_MODEL) || DEFAULT_PRIMARY_MODEL,
     fallbackModel: trimmed(process.env.SENTINEL_FALLBACK_MODEL) || DEFAULT_FALLBACK_MODEL,
+    extraModels: parseModelList(process.env.SENTINEL_MODEL_FALLBACKS),
     publicUrl,
     allowPublicDemo: process.env.SENTINEL_PUBLIC_DEMO === undefined ? true : isTruthy(process.env.SENTINEL_PUBLIC_DEMO),
     allowDemoLogin,
