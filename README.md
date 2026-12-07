@@ -174,6 +174,7 @@ public/samples       synthetic, clearly-labelled demo captures
 
 ## Documentation
 
+- [`docs/NEXT-STEPS.md`](docs/NEXT-STEPS.md) — setup checklist: which key you need, deployment, OAuth, troubleshooting.
 - [`docs/PITCH.md`](docs/PITCH.md) — the PromptWars pitch: problem framing, 90-second demo, judge Q&A.
 - [`docs/SECURITY.md`](docs/SECURITY.md) — full security review: eleven issue classes found in the original build, what replaced them, and the regression checks run.
 - [`db/migrations/0001_init.sql`](db/migrations/0001_init.sql) — operational Postgres schema with an append-only audit trigger.
