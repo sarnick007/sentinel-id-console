@@ -262,13 +262,13 @@ export function TriageConsole({ anonymous = true }: { anonymous?: boolean }) {
             </div>
           </div>
 
-          {result.plan.detectedLanguage && result.plan.detectedLanguage !== 'unknown' && (
-            <p className="section-label">
-              Detected language: {result.plan.detectedLanguage}
-              {result.plan.englishTranslation && result.plan.englishTranslation !== message ? ' · translated below' : ''}
-            </p>
-          )}
-          {result.plan.englishTranslation && result.plan.englishTranslation !== message && (
+          <p className="section-label">
+            Detected language: {result.plan.detectedLanguage || 'not detected'}
+            {result.plan.englishTranslation && result.plan.englishTranslation.trim() !== message.trim()
+              ? ' · showing an English rendering below'
+              : ' · input already readable as English'}
+          </p>
+          {result.plan.englishTranslation && result.plan.englishTranslation.trim() !== message.trim() && (
             <div className="panel-block">
               <h4>Translation into English</h4>
               <p style={{ fontSize: 13, color: 'var(--ink-soft)' }}>{result.plan.englishTranslation}</p>
