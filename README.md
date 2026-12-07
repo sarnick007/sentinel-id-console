@@ -172,6 +172,12 @@ db/migrations        Postgres schema (append-only audit trigger)
 public/samples       synthetic, clearly-labelled demo captures
 ```
 
+## Documentation
+
+- [`docs/PITCH.md`](docs/PITCH.md) — the PromptWars pitch: problem framing, 90-second demo, judge Q&A.
+- [`docs/SECURITY.md`](docs/SECURITY.md) — full security review: eleven issue classes found in the original build, what replaced them, and the regression checks run.
+- [`db/migrations/0001_init.sql`](db/migrations/0001_init.sql) — operational Postgres schema with an append-only audit trigger.
+
 ## Disclaimer
 
 SENTINEL-ID is a decision-support prototype. It is not a legal identity determination, not a medical device, and not an emergency service. Do not process real identity documents in demo mode. In a life-threatening situation, call **112** (India).

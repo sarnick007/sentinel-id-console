@@ -198,7 +198,7 @@ const KEYWORDS: Rule[] = [
     category: 'medical',
     severity: 'CRITICAL',
     label: 'possible medical emergency',
-    test: /(heart attack|cardiac|stroke|unconscious|behosh|not breathing|saans nahi|saans lene|breathless|bleeding|khoon|seizure|fits|overdose|choking|anaphyla|labour pain|accident|injured|chot|fracture|chest pain|seene mein dard|dard|dengue|high fever|bukhar|bimaa?r|beemar|dehydration|poison)/i,
+    test: /(heart attack|cardiac|stroke|unconscious|behosh|not breathing|saans nahi|saans lene|breathless|bleeding|khoon|seizure|fits|overdose|choking|anaphyla|labour pain|accident|injured|chot|fracture|chest pain|seene mein dard|dard|dengue|high fever|bukhar|bimaa?r|beemar|dehydration|poison|creatinine|dialysis|dizzy|chakkar|discharge paper|hospital|refusing food|not eating|vomiting|ulti|icu|oxygen|sugar low|bp high)/i,
   },
   {
     category: 'fire',
@@ -216,7 +216,7 @@ const KEYWORDS: Rule[] = [
     category: 'disaster',
     severity: 'HIGH',
     label: 'disaster or extreme weather event',
-    test: /(flood|waterlog|paani bhar|baadh|barish|landslide|earthquake|bhookamp|cyclone|toofan|storm|heatwave|cloudburst|loot)/i,
+    test: /(flood|waterlog|paani bhar|baadh|barish|water has entered|water entering|water rising|water level|submerged|doob|landslide|earthquake|bhookamp|cyclone|toofan|storm|heatwave|cloudburst|trapped)/i,
   },
   {
     category: 'fraud',
@@ -233,7 +233,7 @@ const KEYWORDS: Rule[] = [
 ]
 
 const CRITICALITY_BOOSTERS =
-  /(can'?t breathe|nahi aa rahi|saans nahi|unconscious|behosh|not responding|bleeding heavily|bahut khoon|baby|bachcha|child|pregnant|delivery|chest|seene|jaldi|urgent|immediately|abhi|turant|help please|madad)/i
+  /(can'?t breathe|cannot breathe|nahi aa rahi|saans nahi|unconscious|behosh|not responding|bleeding heavily|bahut khoon|baby|bachcha|child|pregnant|delivery|chest|seene|jaldi|urgent|immediately|abhi|turant|help please|madad|trapped|stuck|cannot walk|elderly|refus(?:ing|es) (?:to eat|food)|power is still on)/i
 
 /** Cheap, honest language hint for the offline path (no model required). */
 function detectScript(text: string): string {

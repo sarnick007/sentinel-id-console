@@ -24,7 +24,7 @@ const SAMPLES: Array<{ label: string; text: string; location?: string }> = [
     location: 'Howrah Station, Kolkata',
   },
   {
-    label: 'Flood · photo + text',
+    label: 'Flood · trapped families',
     text: 'Water has entered the ground floor of our building on Amherst Street. Four families are trapped, one elderly woman cannot walk. Power is still on in the building.',
     location: 'Amherst Street, Kolkata 700009',
   },
@@ -33,7 +33,7 @@ const SAMPLES: Array<{ label: string; text: string; location?: string }> = [
     text: 'I got an SMS saying my KYC is expiring and asking me to call 9876543210 and share the OTP. The link goes to sbi-kyc-verify.top. Did I lose money? I clicked it.',
   },
   {
-    label: 'Medical papers',
+    label: 'Messy medical papers',
     text: 'My mother has a stack of discharge papers from three hospitals. One says Creatinine 4.2, another says 1.1 two weeks later. She is dizzy today and refusing food. We are near Salt Lake sector 5.',
     location: 'Salt Lake, Kolkata',
   },
@@ -53,6 +53,7 @@ export function TriageConsole({ anonymous = true }: { anonymous?: boolean }) {
   const [result, setResult] = useState<TriageResponse | null>(null)
   const [copied, setCopied] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  const textRef = useRef<HTMLTextAreaElement>(null)
   const resultRef = useRef<HTMLDivElement>(null)
 
   function chooseFile(next: File | null) {
@@ -77,6 +78,7 @@ export function TriageConsole({ anonymous = true }: { anonymous?: boolean }) {
     }
 
     setStatus('working')
+    setResult(null)
     const started = performance.now()
     try {
       const body = new FormData()
@@ -115,7 +117,7 @@ export function TriageConsole({ anonymous = true }: { anonymous?: boolean }) {
     setResult(null)
     setError('')
     setStatus('idle')
-    inputRef.current?.focus()
+    textRef.current?.focus()
   }
 
   async function copyHandoff() {
@@ -172,6 +174,7 @@ export function TriageConsole({ anonymous = true }: { anonymous?: boolean }) {
         <label className="field">
           <span>What is happening? Type it however you speak — Hindi, Bengali, Hinglish or English.</span>
           <textarea
+            ref={textRef}
             className="textarea"
             value={message}
             maxLength={1200}

@@ -1,0 +1,41 @@
+name: ci
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Deterministic, demo-mode build: no database, no model credential.
+      SENTINEL_DEMO_MODE: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Type safety
+        run: npm run typecheck
+      - name: Production build
+        run: npm run build
+      - name: Smoke test (demo mode boots and answers)
+        run: |
+          npm start -- --port 3100 & echo $! > /tmp/sentinel.pid
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:3100/api/health > /tmp/health.json; then break; fi
+            sleep 1
+          done
+          cat /tmp/health.json
+          grep -q '"status":"ok"' /tmp/health.json
+          curl -fsS -X POST http://127.0.0.1:3100/api/triage \
+            -F 'message=my father has chest pain and cannot breathe near Howrah station' > /tmp/triage.json
+          grep -q '"severity":"CRITICAL"' /tmp/triage.json
+          # security assertions
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/api/cases)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3100/api/session/demo -H 'Sec-Fetch-Site: cross-site')" = "403"
+          kill "$(cat /tmp/sentinel.pid)"
