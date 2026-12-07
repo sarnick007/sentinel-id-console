@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import { sharedState } from '@/lib/store'
 import { documentTypeSchema, type DocumentType, type Verdict } from '@/lib/schemas'
 
 /** Shared domain vocabulary for deterministic evidence checks. */
@@ -165,8 +166,16 @@ export type OcrOutcome = {
  */
 export async function runLocalOcr(file: File): Promise<OcrOutcome> {
   if (!file.type.startsWith('image/')) {
-    return { text: '', confidence: 0, languages: 'n/a', unavailableReason: 'PDF text extraction requires rasterisation; the vision model reads the page instead.' }
+    return { text: '', confidence: 0, languages: 'n/a', unavailableReason: 'PDF text extraction needs rasterisation on this node; the vision model reads the page instead.' }
   }
+  // If language data could not be loaded recently, do not burn the time budget
+  // again on every upload — report the same honest reason immediately.
+  const state = sharedState()
+  const cooldown = 5 * 60 * 1000
+  if (state.ocrUnavailableUntil && state.ocrUnavailableUntil > Date.now()) {
+    return { text: '', confidence: 0, languages: 'unavailable', unavailableReason: state.ocrUnavailableReason }
+  }
+
   const languages = (process.env.SENTINEL_OCR_LANGS || 'eng').split(/[,+]/).map((lang) => lang.trim()).filter(Boolean)
   const langPath = process.env.SENTINEL_TESSERACT_LANG_PATH || undefined
   const { createWorker } = await import('tesseract.js')
@@ -190,6 +199,8 @@ export async function runLocalOcr(file: File): Promise<OcrOutcome> {
         ? 'Local OCR language data could not be loaded on this node (no outbound access to the traineddata host). Set SENTINEL_TESSERACT_LANG_PATH to serve it locally.'
         : 'Local OCR could not process this image.'
     console.warn('[ocr] unavailable:', reason)
+    state.ocrUnavailableUntil = Date.now() + cooldown
+    state.ocrUnavailableReason = reason
     return { text: '', confidence: 0, languages: 'unavailable', unavailableReason: reason }
   } finally {
     await worker?.terminate().catch(() => undefined)

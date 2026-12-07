@@ -32,6 +32,9 @@ type CaseRow = {
 
 export type SharedState = {
   ephemeralSecret?: string
+  /** Set when OCR traineddata cannot be loaded, so repeat calls fail fast. */
+  ocrUnavailableUntil?: number
+  ocrUnavailableReason?: string
   audit: Map<string, { entries: AuditRecord[]; updatedAt: number }>
   cases: Map<string, { rows: CaseRow[]; updatedAt: number }>
   rate: Map<string, { count: number; resetAt: number }>

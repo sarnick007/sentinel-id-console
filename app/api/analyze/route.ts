@@ -20,6 +20,7 @@ import { documentTypeSchema } from '@/lib/schemas'
 import { getSession } from '@/lib/session'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { runtimeConfig } from '@/lib/env'
+import { sharedState } from '@/lib/store'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -155,15 +156,26 @@ export async function POST(request: Request) {
 
   // OCR and QR decoding are independent and run in parallel, each time-boxed.
   const asFile = () => new File([new Uint8Array(bytes)], filename, { type: file.type })
-  const ocrPromise = Promise.race([
+  const ocrState = sharedState()
+  const ocrCooling = Boolean(ocrState.ocrUnavailableUntil && ocrState.ocrUnavailableUntil > Date.now())
+  const ocrPromise: Promise<OcrOutcome> = ocrCooling
+    ? Promise.resolve({ text: '', confidence: 0, languages: 'unavailable', unavailableReason: ocrState.ocrUnavailableReason })
+    : Promise.race([
     runLocalOcr(asFile()).catch(() => ({ text: '', confidence: 0, languages: 'n/a', unavailableReason: 'Local OCR failed unexpectedly.' })),
     new Promise<OcrOutcome>((resolve) =>
-      setTimeout(() => resolve({ text: '', confidence: 0, languages: 'timeout', unavailableReason: 'Local OCR exceeded the on-node time budget.' }), 14_000),
+      setTimeout(() => resolve({ text: '', confidence: 0, languages: 'timeout', unavailableReason: 'Local OCR exceeded the on-node time budget on this node.' }), 7_000),
     ),
   ])
   const qrPromise = decodeQrPayload(asFile())
 
   const [ocr, qrDecoded] = await Promise.all([ocrPromise, qrPromise])
+
+  // Remember OCR failure for a few minutes: retrying the same broken download on
+  // every upload just burns the time budget and delays the officer.
+  if (!ocr.text && !ocrCooling) {
+    ocrState.ocrUnavailableUntil = Date.now() + 5 * 60 * 1000
+    ocrState.ocrUnavailableReason = ocr.unavailableReason ?? 'Local OCR was unavailable on this node.'
+  }
 
   // If local OCR could not run, ask the vision model for a verbatim
   // transcription. Self-verifying checks (MRZ, Verhoeff, PAN/EPIC) then run on

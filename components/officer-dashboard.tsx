@@ -646,13 +646,26 @@ export function OfficerDashboard({ user, deployment }: { user: SessionInfo; depl
                       <h4>Deterministic checks</h4>
                       <ul className="check-list">
                         {result.evidence.checks.length ? (
-                          result.evidence.checks.map((check) => (
-                            <li key={check.id} className={check.passed ? '' : 'fail'}>
-                              {check.passed ? <Check size={13} aria-hidden="true" /> : <XCircle size={13} aria-hidden="true" />}
-                              <span title={check.detail}>{check.label}</span>
-                              <em>{check.passed ? 'pass' : 'fail'}</em>
-                            </li>
-                          ))
+                          result.evidence.checks.map((check) => {
+                            // An unavailable OCR engine is an infrastructure fact, not
+                            // evidence against the document — show it as a warning.
+                            const isInfra = check.id === 'ocr' && !check.passed && Boolean(result.ocr?.unavailableReason ?? result.ocr?.languages === 'n/a')
+                            return (
+                              <li key={check.id} className={check.passed || isInfra ? '' : 'fail'}>
+                                {check.passed ? (
+                                  <Check size={13} aria-hidden="true" />
+                                ) : isInfra ? (
+                                  <AlertTriangle size={13} aria-hidden="true" style={{ color: 'var(--amber)' }} />
+                                ) : (
+                                  <XCircle size={13} aria-hidden="true" />
+                                )}
+                                <span title={check.detail}>{check.label}</span>
+                                <em style={isInfra ? { color: 'var(--amber)' } : undefined}>
+                                  {check.passed ? 'pass' : isInfra ? 'engine offline' : 'fail'}
+                                </em>
+                              </li>
+                            )
+                          })
                         ) : (
                           <li className="fail">
                             <XCircle size={13} aria-hidden="true" />
