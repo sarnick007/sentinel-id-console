@@ -1,4 +1,4 @@
-import { generateObject, generateText } from 'ai'
+import { generateText, Output } from 'ai'
 import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { z } from 'zod'
 import { runtimeConfig } from '@/lib/env'
@@ -21,6 +21,12 @@ export type AiStatus = 'ready' | 'unconfigured'
 export type ModelAttempt = { model: string; provider: 'google' | 'gateway' }
 
 const config = runtimeConfig()
+
+/**
+ * Google model ids are served as `google/gemini-…` by the AI Gateway but the
+ * direct SDK expects the bare id, so the prefix is stripped here.
+ */
+const googleModelId = (model: string) => model.replace(/^google\//, '')
 
 function googleProvider() {
   const apiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GEMINI_API_KEY
@@ -64,12 +70,15 @@ export async function generateStructured<S extends z.ZodType>(options: {
 
   const timeoutMs = options.timeoutMs ?? 22_000
   const google = googleProvider()
+  const gatewayAvailable = Boolean(vercelGatewayKey())
   let lastError: unknown = null
 
   for (const attempt of attempts) {
+    // The AI Gateway path needs its own credential; `gateway()` throws later.
+    if (attempt.provider === 'gateway' && !gatewayAvailable) continue
     const started = Date.now()
     try {
-      const model = attempt.provider === 'google' && google ? google(attempt.model) : attempt.model
+      const model = attempt.provider === 'google' && google ? google(googleModelId(attempt.model)) : attempt.model
       const content = options.file
         ? [
             { type: 'text' as const, text: options.prompt },
@@ -77,16 +86,18 @@ export async function generateStructured<S extends z.ZodType>(options: {
           ]
         : [{ type: 'text' as const, text: options.prompt }]
 
-      const { object } = await generateObject({
+      // AI SDK v7: structured output via generateText + Output.object.
+      const { output } = await generateText({
         model: model as never,
-        schema: options.schema,
+        output: Output.object({ schema: options.schema }),
         temperature: 0,
         system: options.system,
         messages: [{ role: 'user', content }],
         abortSignal: AbortSignal.timeout(timeoutMs),
         maxRetries: 0,
       })
-      return { object: object as z.infer<S>, model: attempt.model, provider: attempt.provider, latencyMs: Date.now() - started }
+      if (!output) throw new Error('Model returned no structured output')
+      return { object: output as z.infer<S>, model: attempt.model, provider: attempt.provider, latencyMs: Date.now() - started }
     } catch (error) {
       lastError = error
       console.warn(`[ai] attempt failed (${attempt.provider}/${attempt.model})`, error instanceof Error ? error.message : error)
@@ -108,9 +119,10 @@ export async function generateTextSafe(options: {
   const google = googleProvider()
 
   for (const attempt of attempts) {
+    if (attempt.provider === 'gateway' && !vercelGatewayKey()) continue
     const started = Date.now()
     try {
-      const model = attempt.provider === 'google' && google ? google(attempt.model) : attempt.model
+      const model = attempt.provider === 'google' && google ? google(googleModelId(attempt.model)) : attempt.model
       const { text } = await generateText({
         model: model as never,
         system: options.system,
