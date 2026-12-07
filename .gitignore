@@ -1,15 +1,24 @@
-# v0 sandbox internal files
-__v0_runtime_loader.js
-__v0_devtools.tsx
-__v0_jsx-dev-runtime.ts
-.snowflake/
-.v0-trash/
-.vercel/
+# dependencies
+node_modules/
+.pnpm-store/
 
-# Environment variables
-.env*.local
-
-# Common ignores
-node_modules
+# builds
 .next/
+out/
+build/
+dist/
+*.tsbuildinfo
+next-env.d.ts
+
+# environment
+.env
+.env.*
+!.env.example
+
+# tooling / OS
+.vercel/
+.v0-trash/
+.snowflake/
 .DS_Store
+*.log
+coverage/
