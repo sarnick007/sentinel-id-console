@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getToken } from '@vercel/connect'
-import { demoCookieOptions, getSession } from '@/lib/session'
+import { getSession } from '@/lib/session'
 import { jsonError } from '@/lib/http'
 
 export const runtime = 'nodejs'
@@ -56,5 +56,3 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     return jsonError(502, 'DRIVE_UNAVAILABLE', 'Google Drive is unavailable.', 'Re-authorise the Drive connector and retry.')
   }
 }
-
-export { demoCookieOptions }

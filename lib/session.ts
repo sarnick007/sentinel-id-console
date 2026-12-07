@@ -78,6 +78,9 @@ export async function getSession(): Promise<SessionUser | null> {
     }
   }
 
+  // A demo cookie is only meaningful when demo entry is enabled for this
+  // deployment; otherwise a stale cookie must not grant access.
+  if (!config.allowDemoLogin) return null
   const store = await cookies()
   const claims = readDemoToken(store.get(DEMO_COOKIE)?.value)
   if (!claims) return null

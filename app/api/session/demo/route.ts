@@ -2,6 +2,7 @@ import { cookies } from 'next/headers'
 import { DEMO_CREDENTIALS, runtimeConfig } from '@/lib/env'
 import { clientKey, isCrossSiteMutation, jsonError, jsonOk } from '@/lib/http'
 import { checkRateLimit } from '@/lib/rate-limit'
+import { randomUUID } from 'node:crypto'
 import { DEMO_COOKIE, createDemoToken, demoCookieOptions, demoOfficer } from '@/lib/session'
 
 export const runtime = 'nodejs'
@@ -22,12 +23,15 @@ export async function POST(request: Request) {
   }
 
   const officer = demoOfficer()
-  const token = createDemoToken({ sub: officer.id, email: officer.email, name: officer.name, role: 'OFFICER' })
+  // Each visitor gets an isolated demo identity so their case ledger and audit
+  // chain never mix with another visitor's walkthrough.
+  const visitorId = `demo-${randomUUID()}`
+  const token = createDemoToken({ sub: visitorId, email: officer.email, name: officer.name, role: 'OFFICER' })
   const store = await cookies()
   store.set(DEMO_COOKIE, token, await demoCookieOptions())
 
   return jsonOk({
-    session: officer,
+    session: { ...officer, id: visitorId },
     hint: {
       email: DEMO_CREDENTIALS.email,
       password: DEMO_CREDENTIALS.password,

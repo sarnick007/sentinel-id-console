@@ -13,6 +13,7 @@ export const maxDuration = 90
 
 const MAX_TEXT = 1200
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024
+const TRIAGE_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
 
 function fallbackPlan(message: string, location?: string, hasAttachment = false): ActionPlan {
   return deterministicTriage(message, location, hasAttachment)
@@ -59,10 +60,8 @@ export async function POST(request: Request) {
   let file: { data: Buffer; mediaType: string; category: 'image' | 'document' } | null = null
   if (attachment instanceof File && attachment.size > 0) {
     if (attachment.size > MAX_IMAGE_BYTES) return jsonError(413, 'PAYLOAD_TOO_LARGE', 'Attachment exceeds the 4 MB triage limit.')
-    if (!ALLOWED_MIME.has(attachment.type) || attachment.type === 'application/pdf') {
-      if (!['image/jpeg', 'image/png', 'image/webp'].includes(attachment.type)) {
-        return jsonError(415, 'UNSUPPORTED_FILE_TYPE', 'Triage attachments must be a JPEG, PNG or WebP image.')
-      }
+    if (!TRIAGE_IMAGE_TYPES.has(attachment.type) || !ALLOWED_MIME.has(attachment.type)) {
+      return jsonError(415, 'UNSUPPORTED_FILE_TYPE', 'Triage attachments must be a JPEG, PNG or WebP image.')
     }
     const bytes = Buffer.from(await attachment.arrayBuffer())
     if (sniffFileType(bytes) !== attachment.type) {

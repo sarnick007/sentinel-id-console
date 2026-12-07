@@ -2036,3 +2036,21 @@ hr.rule {
   color: var(--muted);
   letter-spacing: 0.04em;
 }
+
+/* skip link is visually hidden until focused (keyboard accessibility) */
+a.sr-only:focus {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  z-index: 100;
+  width: auto;
+  height: auto;
+  padding: 9px 14px;
+  margin: 0;
+  clip: auto;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 700;
+}
