@@ -81,6 +81,7 @@ jobs:
           kill "$(cat /tmp/ws.pid)"
       - name: Edge-case suite (87 assertions)
         run: |
+          sleep 2; kill "$(cat /tmp/ws.pid)" 2>/dev/null || true
           npm start -- --port 3400 & echo $! > /tmp/edge.pid
           for i in $(seq 1 40); do
             curl -fsS http://127.0.0.1:3400/api/health > /dev/null && break
@@ -89,7 +90,7 @@ jobs:
           SENTINEL_TEST_BASE=http://127.0.0.1:3400 node scripts/edge-cases.mjs
           kill "$(cat /tmp/edge.pid)"
       - name: Forensic parser self-test
-        run: npx tsx .selfcheck/forensics.ts
+        run: npm run test:forensics
       - name: Public surface stays vendor-neutral
         run: |
           npm start -- --port 3300 & echo $! > /tmp/pub.pid
@@ -97,7 +98,7 @@ jobs:
             curl -fsS http://127.0.0.1:3300/api/health > /dev/null && break
             sleep 1
           done
-          for page in / /pricing /sign-up /sign-in /privacy /terms; do
+          for page in / /pricing /check /sign-up /sign-in /privacy /terms; do
             if curl -fsS "http://127.0.0.1:3300$page" | grep -qiE 'gemini|promptwars'; then
               echo "vendor/marketing leak on $page"; exit 1
             fi
