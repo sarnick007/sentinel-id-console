@@ -7,7 +7,8 @@ one engine:
 
 | Workflow | Messy input | Structured, verified output |
 | --- | --- | --- |
-| **Document screening** | passport, Aadhaar, PAN, EPIC or licence photo; PDF; screenshot | verdict, evidence score, per-check pass/fail, tamper signals, next action, document hash |
+| **Document forgery analysis** | passport, Aadhaar, PAN, EPIC, licence or certificate; photo, screenshot or PDF | forgery verdict, technique detected, per-check pass/fail with plain-language reasons, next action, document hash |
+| **Public checker** (`/check`) | the same, with no account and no model spend | a plain-language answer in Hindi and English, with an explicit "what this cannot tell you" |
 | **Intent triage** | voice-note transcript, Hinglish narration, phishing forward, photo, messy medical papers | severity, category, correct service and number, dispatch-ready handoff, verified vs. *needs issuer check* claims |
 
 The design principle behind both: **the assist model reads intent, deterministic
@@ -21,21 +22,22 @@ product, not a separate site. See [`docs/SAAS.md`](docs/SAAS.md).
 
 ## Why it holds up under scrutiny
 
-1. **Deterministic checks the model cannot override.** ICAO 9303 MRZ check digits
+1. **File-level forensics, in code.** JPEG quantisation tables and segment chains (re-encoding), EXIF/PNG/WebP editor signatures (which program last saved the file), PDF incremental revisions and active content (a certificate edited after issue), appended payloads and polyglot files (malware carriage), screen-capture geometry, and workspace-scoped duplicate / near-duplicate reuse. None of it asks a model anything.
+2. **Deterministic checks the model cannot override.** ICAO 9303 MRZ check digits
    (including the composite digit), Aadhaar Verhoeff, PAN/EPIC structure, file
    magic bytes, image dimensions, PDF trailer, printed-date plausibility, MRZ↔VIZ
    date reconciliation, Indian PIN-code shape, coordinate bounds.
-2. **Confidence is capped by evidence.** The blended score may exceed the
+3. **Confidence is capped by evidence.** The blended score may exceed the
    deterministic score by at most 12 points, and a missing identifier or issuer
    signal forces `MANUAL_REVIEW`.
-3. **Prompt-injection resistant by construction.** Free text reaching the model is
+4. **Prompt-injection resistant by construction.** Free text reaching the model is
    labelled untrusted data; uploads are never rendered as HTML; no consequential
    action (dialling, dispatch, enforcement) is ever taken on a model's word.
-4. **Honest degradation.** No model credential → offline rules engine, labelled in
+5. **Honest degradation.** No model credential → offline rules engine, labelled in
    the UI with the reason. No database → signed demo sessions, nothing persisted.
    No OCR language data → the limitation is stated and self-verifying checks still
    run on a model transcription that *must* pass its checksum.
-5. **Tamper-evident audit.** Every screening, triage, case change, invite, plan
+6. **Tamper-evident audit.** Every screening, triage, case change, invite, plan
    change and key event appends a hash-chained entry that can be re-verified.
 
 Deeper detail: [`docs/SECURITY.md`](docs/SECURITY.md) · [`docs/SAAS.md`](docs/SAAS.md).
@@ -44,11 +46,17 @@ Deeper detail: [`docs/SECURITY.md`](docs/SECURITY.md) · [`docs/SAAS.md`](docs/S
 
 ## Commercial model (implemented, not aspirational)
 
+Priced in rupees, for Indian budgets. Prices exclude 18% GST; a GSTIN invoice is issued on request.
+
 | Plan | Price | Seats | Screenings | Triages | API calls | Retention |
 | --- | --- | --- | --- | --- | --- | --- |
 | Pilot | free 30 days | 2 | 100/mo | 300/mo | 1,000/mo | session only |
-| Standard | $790/mo | 10 | 2,500/mo | 10,000/mo | 50,000/mo | 90 days |
-| Enterprise | from $3,200/mo | unlimited | negotiated | negotiated | negotiated | up to 365 days |
+| Desk | ₹499/mo | 5 | 1,500/mo | 6,000/mo | 25,000/mo | 90 days |
+| Institution | ₹2,499/mo | 25 | 12,000/mo | 40,000/mo | 2,00,000/mo | 180 days |
+| Sovereign | from ₹1,49,000/yr | unlimited | negotiated | negotiated | negotiated | up to 365 days |
+
+At full volume the Desk plan works out to roughly **₹0.07 per case** — the pricing
+page does that arithmetic for a finance officer, including the cost of one bad case.
 
 Limits live in `lib/plans.ts` and are enforced **before model spend**:
 an exhausted allowance returns `402 PLAN_QUOTA_EXCEEDED` with the limit named.
@@ -57,7 +65,10 @@ with `billing.status: pending-payment`, and `docs/SAAS.md` §4 describes exactly
 what the real integration must add.
 
 ```bash
-# issue a workspace key in Billing & usage, then:
+# no account needed at all:
+open http://localhost:3000/check
+
+# or issue a workspace key in Billing & usage, then:
 curl -X POST http://localhost:3000/api/triage \
   -H "Authorization: Bearer snl_live_…" \
   -F 'message=my father has chest pain and cannot breathe near Howrah station'
@@ -69,11 +80,13 @@ curl -X POST http://localhost:3000/api/triage \
 
 | Route | Purpose |
 | --- | --- |
-| `/` | marketing page, live triage widget, pricing, developer section |
+| `/` | marketing page, live triage widget, citizen band, pricing, developer section |
+| `/check` | **free public document checker** — no account, Hindi + English, same forgery engine |
 | `/pricing` | full plan comparison, procurement FAQ |
 | `/sign-up`, `/sign-in` | workspace provisioning (or instant demo workspace) |
 | `/console` | screening, triage, case queue, audit trail, **billing & usage**, **team & API**, settings |
 | `/api/analyze` | document screening (session or Bearer key) |
+| `/api/analyze/layman` | public checker (no account, per-IP rate limit, no model spend) |
 | `/api/triage` | intent triage (session, Bearer key, or rate-limited anonymous) |
 | `/api/workspace` | workspace snapshot: plan, quotas, usage, members, keys |
 | `/api/workspace/plan` · `/members` · `/keys` | plan changes, seats, scoped API keys |
@@ -111,6 +124,9 @@ Full setup, deployment, OAuth and troubleshooting: [`docs/NEXT-STEPS.md`](docs/N
 
 ```bash
 npm run typecheck && npm run build
+npm run test:forensics     # 19 parser assertions, no server needed
+npm start -- --port 3400 & # then, in another shell:
+npm test                   # 87 end-to-end assertions against the live server
 ```
 
 CI (`.github/workflows/ci.yml`) runs two jobs with **no external credentials**:

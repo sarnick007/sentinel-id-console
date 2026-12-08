@@ -9,7 +9,7 @@ import { workspaceSnapshot } from '@/lib/workspace-view'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-const schema = z.object({ plan: z.enum(['pilot', 'standard', 'enterprise']) })
+const schema = z.object({ plan: z.enum(['pilot', 'standard', 'institution', 'enterprise']) })
 
 /**
  * Self-serve plan change.

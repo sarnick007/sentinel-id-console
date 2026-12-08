@@ -65,11 +65,16 @@ experiment.
 
 ## 5. Unit economics (current build)
 
-| Plan | Price | Included | Gross margin driver |
+| Plan | Price (₹, excl. GST) | Included | Gross margin driver |
 | --- | --- | --- | --- |
-| Pilot | free 30 days | 100 screenings, 300 triages, 1,000 API calls | near-zero: deterministic engine answers when no key is configured |
-| Standard | $790 / mo | 2,500 screenings, 10,000 triages, 50,000 API calls, 10 seats | model spend is per request and capped by quota; most triage traffic resolves on the deterministic path |
-| Enterprise | from $3,200 / mo | negotiated volume, SSO, in-region deployment | priced on deployment and support, not on tokens |
+| Pilot | free 30 days | 100 screenings, 300 triages, 1,000 API calls | near-zero: the forensic and deterministic engines answer with no model call at all |
+| Desk | ₹499 / mo | 1,500 screenings, 6,000 triages, 25,000 API calls, 5 seats | ~₹0.07 per case at full volume; file forensics is pure CPU |
+| Institution | ₹2,499 / mo | 12,000 / 40,000 / 2,00,000, 25 seats, SSO | priced below the cost of one avoided bad approval |
+| Sovereign | from ₹1,49,000 / yr | negotiated volume, in-India or on-premise | priced on deployment and support, not tokens |
+
+The public checker (`/check`) is deliberately **model-free**: it is free to the
+citizen and costs the operator nothing per use, which is what makes a nationwide
+free tier commercially survivable.
 
 The important property: **the free tier costs almost nothing to serve.** With no
 assist-model credential the product still answers, so a trial can run for weeks

@@ -25,7 +25,7 @@ import { SiteFooter } from '@/components/site-footer'
 import { TriageConsole } from '@/components/triage-console'
 import { DemoEntry } from '@/components/demo-entry'
 import { aiStatus } from '@/lib/ai'
-import { PLANS, PLAN_ORDER, annualSaving } from '@/lib/plans'
+import { PLANS, PLAN_ORDER, SALES_EMAIL, TAX_NOTE, annualSaving, formatINR, perCaseCost } from '@/lib/plans'
 import { runtimeConfig } from '@/lib/env'
 
 const PROBLEMS = [
@@ -80,8 +80,8 @@ const FLOW = [
 const PILLARS = [
   {
     icon: Fingerprint,
-    title: 'Checks a model cannot override',
-    body: 'ICAO 9303 MRZ check digits, Aadhaar Verhoeff, PAN and EPIC structure, file-signature matching, date plausibility and coordinate bounds run as code.',
+    title: 'File-level forensics, not vibes',
+    body: 'JPEG quantisation chains, EXIF editor signatures, PDF incremental revisions, appended payloads and byte-identical resubmission — all read from the file itself, in code.',
   },
   {
     icon: Timer,
@@ -160,7 +160,7 @@ export function LandingPage({
       {/* ------------------------------------------------------------ hero */}
       <section className="hero-v2">
         <div className="wrap hero-grid">
-          <div>
+          <div className="reveal">
             <span className="chip accent">
               <Sparkles size={12} aria-hidden="true" /> Evidence-first decision support
             </span>
@@ -205,6 +205,35 @@ export function LandingPage({
         </div>
       </section>
 
+      {/* --------------------------------------------------------- citizen */}
+      <section className="band" id="citizen" style={{ paddingTop: 40, paddingBottom: 40 }}>
+        <div className="wrap">
+          <div className="citizen-band">
+            <div>
+              <span className="chip accent">
+                <ShieldCheck size={12} aria-hidden="true" /> Free for anyone · no account
+              </span>
+              <h2>
+                Ordinary logon ke liye bhi. <span className="hindi">आम लोगों के लिए भी।</span>
+              </h2>
+              <p>
+                A citizen, an ASHA worker, a shopkeeper verifying a customer&apos;s ID, or a student checking a
+                certificate — anyone can upload a photo and get a plain-language answer about whether the file was edited.
+                No sign-up, no jargon, and the same forgery engine the console uses.
+              </p>
+            </div>
+            <div className="stack-sm">
+              <Link className="btn primary block" href="/check">
+                Check a document free <ArrowRight size={14} aria-hidden="true" />
+              </Link>
+              <p className="muted" style={{ fontSize: 11.5, lineHeight: 1.55, margin: 0 }}>
+                Photo is processed in memory and discarded. Works on a phone browser, in Hindi or English.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* --------------------------------------------------------- product */}
       <section className="band alt" id="product">
         <div className="wrap">
@@ -217,7 +246,7 @@ export function LandingPage({
             </p>
           </div>
 
-          <div className="problem-grid">
+          <div className="problem-grid stagger">
             {PROBLEMS.map((problem) => (
               <article className="problem-card" key={problem.title}>
                 <span className="icon-badge" aria-hidden="true">
@@ -270,7 +299,7 @@ export function LandingPage({
             </p>
           </div>
 
-          <div className="flow-grid">
+          <div className="flow-grid stagger">
             {FLOW.map((step) => (
               <div className="flow-cell" key={step.step}>
                 <b>{step.step}</b>
@@ -319,7 +348,7 @@ export function LandingPage({
             </p>
           </div>
 
-          <div className="pillar-grid">
+          <div className="pillar-grid stagger">
             {PILLARS.map((pillar) => (
               <article className="pillar" key={pillar.title}>
                 <pillar.icon size={19} aria-hidden="true" />
@@ -351,7 +380,7 @@ export function LandingPage({
             </p>
           </div>
 
-          <div className="pillar-grid">
+          <div className="pillar-grid stagger">
             {AUDIENCES.map((audience) => (
               <article className="pillar" key={audience.title}>
                 <audience.icon size={19} aria-hidden="true" />
@@ -370,36 +399,38 @@ export function LandingPage({
       <section className="band alt" id="pricing">
         <div className="wrap">
           <div className="band-head center">
-            <span className="eyebrow">Pricing</span>
-            <h2>Start free. Pay when a desk depends on it.</h2>
+            <span className="eyebrow">Pricing · in ₹</span>
+            <h2>Start free. Pay ₹499 when a desk depends on it.</h2>
             <p>
-              Every plan includes both workflows and the full evidence chain. Limits are per workspace, per month, and are
-              visible in the product before they are enforced.
+              Built for Indian budgets: a two-person pilot is free, a branch desk is ₹499 a month, and a district office
+              pays ₹2,499. Every plan includes both workflows and the full evidence chain.
             </p>
           </div>
 
-          <div className="price-grid">
+          <div className="price-grid four stagger">
             {PLAN_ORDER.map((id) => {
               const plan = PLANS[id]
               const saving = annualSaving(plan)
+              const perCase = perCaseCost(plan)
               return (
                 <article className={`price-card ${id === 'standard' ? 'featured' : ''}`} key={id}>
-                  {id === 'standard' && <span className="plan-flag">Most chosen</span>}
+                  {id === 'standard' && <span className="plan-flag">Sabse popular</span>}
                   <div className="price-head">
                     <h3>{plan.name}</h3>
                     <p>{plan.tagline}</p>
                   </div>
                   <div className="price-amount">
-                    <strong>{plan.priceMonthly === null ? 'Custom' : plan.priceMonthly === 0 ? '$0' : `$${plan.priceMonthly}`}</strong>
-                    <span>{plan.priceMonthly === null ? 'talk to sales' : plan.priceMonthly === 0 ? 'for 30 days' : '/ month'}</span>
+                    <strong>{plan.priceMonthly === null ? 'Custom' : formatINR(plan.priceMonthly)}</strong>
+                    <span>
+                      {plan.priceMonthly === null ? plan.priceNote : plan.priceMonthly === 0 ? '30 din free' : '/ month'}
+                    </span>
                   </div>
                   <span className="price-note">
-                    {plan.priceMonthly === null
-                      ? plan.priceNote
-                      : saving
-                        ? `$${plan.priceAnnualMonthly}/mo billed annually · save ${saving}%`
-                        : plan.priceNote}
+                    {saving ? `save ${saving}% on annual billing` : plan.priceMonthly === null ? 'annual contract' : 'no card needed'}
                   </span>
+                  <p className="muted" style={{ fontSize: 11.5, lineHeight: 1.5, margin: 0 }}>
+                    {perCase ? `${perCase} per case at full volume` : plan.bestFor}
+                  </p>
                   <ul className="price-list">
                     {plan.features.slice(0, 6).map((feature) => (
                       <li key={feature.label} className={feature.included ? '' : 'off'}>
@@ -415,7 +446,7 @@ export function LandingPage({
                     className={`btn ${id === 'standard' ? 'primary' : 'ghost'} block`}
                     href={plan.selfServe ? '/sign-up' : '/#contact'}
                   >
-                    {plan.cta === 'start' ? 'Start free' : plan.cta === 'upgrade' ? 'Start with Standard' : 'Talk to sales'}
+                    {plan.cta === 'start' ? 'Start free' : plan.cta === 'upgrade' ? `Choose ${plan.name}` : 'Talk to sales'}
                   </Link>
                 </article>
               )
@@ -429,6 +460,7 @@ export function LandingPage({
             <Link href="/pricing" style={{ color: 'var(--accent)' }}>
               Compare plans <ArrowRight size={12} aria-hidden="true" style={{ verticalAlign: '-1px' }} />
             </Link>
+            <span>{TAX_NOTE}</span>
           </p>
         </div>
       </section>
@@ -487,14 +519,14 @@ export function LandingPage({
               </p>
             </div>
             <div className="stack-sm">
-              <a className="btn primary block" href="mailto:sales@sentinel-id.app?subject=SENTINEL-ID%20evaluation">
+              <a className="btn primary block" href={`mailto:${SALES_EMAIL}?subject=SENTINEL-ID%20evaluation`}>
                 Book an evaluation <ArrowRight size={14} aria-hidden="true" />
               </a>
               <Link className="btn ghost block" href="/sign-up">
                 Create a free workspace
               </Link>
               <p className="muted" style={{ fontSize: 11.5, lineHeight: 1.55 }}>
-                Pilot workspaces are provisioned instantly. Enterprise deployments require a security review and a named
+                Pilot workspaces are provisioned instantly. Sovereign deployments require a security review and a named
                 data-protection contact before any real documents are processed.
               </p>
             </div>

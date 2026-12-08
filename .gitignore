@@ -25,3 +25,4 @@ coverage/
 
 # local scratch scripts used for asset generation
 *.cjs
+scripts/fixtures/

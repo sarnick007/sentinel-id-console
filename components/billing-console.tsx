@@ -83,10 +83,19 @@ type Snapshot = Omit<WorkspaceSnapshot, 'plan' | 'plans'> & {
   platform: { ai: string; mode: string; apiAccess: boolean }
 }
 
+/** Rupees with Indian digit grouping — what an Indian buyer expects to read. */
 function money(value: number | null) {
   if (value === null) return 'Custom'
-  if (value === 0) return '$0'
-  return `$${value.toLocaleString('en-US')}`
+  if (value === 0) return '₹0'
+  return `₹${value.toLocaleString('en-IN')}`
+}
+
+/** Compact Indian notation for the plan table (lakh / crore). */
+function compactINR(value: number | null) {
+  if (value === null) return '—'
+  if (value === 0) return '₹0'
+  if (value >= 100000) return `₹${(value / 100000).toFixed(value % 100000 === 0 ? 0 : 1)} L`
+  return `₹${value.toLocaleString('en-IN')}`
 }
 
 function fmt(value: number) {
@@ -261,7 +270,7 @@ export function BillingConsole({ initial }: { initial: Snapshot }) {
           <h3>
             {workspace.planName} · {money(quotas.plan.id === 'pilot' ? 0 : plans.find((p) => p.id === workspace.plan)?.priceMonthly ?? null)}
             <span className="muted" style={{ fontSize: 13, fontWeight: 400 }}>
-              {workspace.plan === 'pilot' ? ' for 30 days' : workspace.plan === 'enterprise' ? '' : ' / month'}
+              {workspace.plan === 'pilot' ? ' for 30 days' : workspace.plan === 'enterprise' ? '' : ' / month · excl. GST'}
             </span>
           </h3>
           <p>
@@ -281,7 +290,7 @@ export function BillingConsole({ initial }: { initial: Snapshot }) {
                 disabled={busy !== null}
               >
                 {busy === 'plan:standard' ? <Loader2 size={13} className="spin" /> : <CreditCard size={13} />} Move to
-                Standard
+                Desk
               </button>
             )}
           </div>
@@ -405,13 +414,19 @@ export function BillingConsole({ initial }: { initial: Snapshot }) {
                 <small>{plan.audience}</small>
               </span>
               <span className="mono" style={{ fontSize: 12 }}>
-                {money(plan.priceMonthly)}
+                {plan.priceMonthly === null ? 'Custom' : compactINR(plan.priceMonthly)}
               </span>
               <span className="muted" style={{ fontSize: 11.5 }}>
-                {plan.id === 'pilot' ? '100 / 300 / 1k' : plan.id === 'standard' ? '2.5k / 10k / 50k' : 'negotiated'}
+                {plan.id === 'pilot'
+                  ? '100 / 300 / 1k'
+                  : plan.id === 'standard'
+                    ? '1.5k / 6k / 25k'
+                    : plan.id === 'institution'
+                      ? '12k / 40k / 2L'
+                      : 'negotiated'}
               </span>
               <span className="muted" style={{ fontSize: 11.5 }}>
-                {plan.id === 'pilot' ? 'none' : plan.id === 'standard' ? '90 days' : 'up to 365'}
+                {plan.id === 'pilot' ? 'none' : plan.id === 'standard' ? '90 days' : plan.id === 'institution' ? '180 days' : 'up to 365'}
               </span>
               <span>
                 {plan.current ? (
@@ -428,7 +443,7 @@ export function BillingConsole({ initial }: { initial: Snapshot }) {
                     {busy === `plan:${plan.id}` ? <Loader2 size={12} className="spin" /> : null} Select
                   </button>
                 ) : (
-                  <a className="btn ghost sm" href="mailto:sales@sentinel-id.app?subject=Enterprise%20plan">
+                  <a className="btn ghost sm" href="mailto:sales@sentinel-id.in?subject=Sovereign%20plan%20enquiry">
                     Contact
                   </a>
                 )}

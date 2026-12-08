@@ -79,6 +79,17 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/jar.txt -X POST http://127.0.0.1:3200/api/workspace/plan \
             -H 'Content-Type: application/json' -H 'Sec-Fetch-Site: cross-site' -d '{"plan":"standard"}')" = "403"
           kill "$(cat /tmp/ws.pid)"
+      - name: Edge-case suite (87 assertions)
+        run: |
+          npm start -- --port 3400 & echo $! > /tmp/edge.pid
+          for i in $(seq 1 40); do
+            curl -fsS http://127.0.0.1:3400/api/health > /dev/null && break
+            sleep 1
+          done
+          SENTINEL_TEST_BASE=http://127.0.0.1:3400 node scripts/edge-cases.mjs
+          kill "$(cat /tmp/edge.pid)"
+      - name: Forensic parser self-test
+        run: npx tsx .selfcheck/forensics.ts
       - name: Public surface stays vendor-neutral
         run: |
           npm start -- --port 3300 & echo $! > /tmp/pub.pid

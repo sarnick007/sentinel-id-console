@@ -70,6 +70,33 @@ export type ScreeningResult = {
     }
     scoreSemantics: string
   }
+  /** File-level forgery analysis. Present on every screening. */
+  forensics?: {
+    score: number
+    band: 'clean' | 'review' | 'strong'
+    summary: string
+    techniques: string[]
+    editChain: string[]
+    checks: Array<{
+      id: string
+      label: string
+      outcome: 'pass' | 'fail' | 'info'
+      severity: 'info' | 'low' | 'medium' | 'high'
+      detail: string
+      why: string
+      weight: number
+      technique: string
+    }>
+    duplicate: { exact: string | null; near: string | null; seen: number }
+  }
+  /** Plain-language card for a non-expert reader. */
+  layman?: {
+    verdict: 'looks-untampered' | 'needs-check' | 'do-not-accept'
+    headline: string
+    nextStep: string
+    reasons: string[]
+    cannotTell: string[]
+  }
   latencyMs?: number
   retention?: string
   meta?: { mode?: string; ai?: string; modelConfigured?: string }

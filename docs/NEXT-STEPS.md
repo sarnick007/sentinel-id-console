@@ -240,3 +240,41 @@ configured) starts at zero on the Pilot plan.
 For the commercial narrative — wedge, moats, unit economics, land-and-expand,
 risks — read [`docs/BUSINESS.md`](docs/BUSINESS.md). For the five-minute
 commercial demo order, see §10 there.
+
+
+---
+
+## Step 7 — Verify it before the recording
+
+Two commands, no external services required:
+
+```bash
+npm run test:forensics   # 19 forensic-parser assertions, runs in ~2s
+npm start -- --port 3400 & node scripts/edge-cases.mjs   # 87 end-to-end assertions
+```
+
+Generate the files used in the demo script:
+
+```bash
+node scripts/fixtures.mjs   # scripts/fixtures/ — synthetic, git-ignored
+```
+
+Read [`docs/DEMO-SCRIPT.md`](docs/DEMO-SCRIPT.md) before you record. It has the
+3-minute and 5-minute cuts, the four fixtures in the order that tells the story, the
+six questions a government official or a VC will ask, and the failure-recovery table
+for when something breaks on camera.
+
+### India-specific deployment notes
+
+- **Pricing** is in rupees and excludes 18% GST. A GSTIN invoice is issued on
+  request; a government department can be billed against a purchase order rather
+  than a card.
+- **Region.** Put the deployment in Mumbai or Chennai (`bom1` / `maa1`) if you are
+  demonstrating to a department. Latency to a reviewer matters more than to a
+  benchmark.
+- **The public checker never calls a model.** That is intentional: a free national
+  service cannot carry a per-request inference bill, and it removes the
+  denial-of-wallet risk of an unauthenticated endpoint.
+- **DPDP Act 2023.** The Sovereign tier ships a data-flow map. For a demo, the
+  honest sentence is: "demo mode retains nothing; a production deployment requires
+  the buyer's retention policy before real documents are processed."

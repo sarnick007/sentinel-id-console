@@ -13,14 +13,30 @@ page, `/pricing`, the billing screen, the API route gates and the CI assertions
 all read that same object, so a plan cannot be advertised with one limit and
 enforced with another.
 
+Prices are in Indian rupees, per workspace per month, **excluding 18% GST**. A GSTIN
+invoice is issued on request and government departments can pay against a purchase
+order.
+
 | Plan | Price | Seats | Screenings / mo | Triages / mo | API calls / mo | Retention |
 | --- | --- | --- | --- | --- | --- | --- |
 | Pilot | free 30 days | 2 | 100 | 300 | 1,000 | session only |
-| Standard | $790 / mo | 10 | 2,500 | 10,000 | 50,000 | 90 days |
-| Enterprise | from $3,200 / mo | unlimited | negotiated | negotiated | negotiated | up to 365 days |
+| Desk | ₹499 / mo | 5 | 1,500 | 6,000 | 25,000 | 90 days |
+| Institution | ₹2,499 / mo | 25 | 12,000 | 40,000 | 2,00,000 | 180 days |
+| Sovereign | from ₹1,49,000 / yr | unlimited | negotiated | negotiated | negotiated | up to 365 days |
 
-Annual billing is 18% below monthly on Standard. Enterprise is a negotiated
-engagement (SSO, in-region or on-premise model endpoint, contractual residency).
+Annual billing is 17% below monthly on the self-serve paid tiers. Sovereign is a
+negotiated engagement (SSO, in-India or on-premise model endpoint, DPDP Act 2023
+data-flow map, contractual residency).
+
+The ladder is deliberately budget-first: a branch desk pays less per month than the
+cost of one wasted reviewer-hour per week, and the pricing page shows the per-case
+arithmetic (about ₹0.07 per case on Desk at full volume) so a finance officer can
+approve it without a business case document.
+
+Currency handling lives in `formatINR()` in `lib/plans.ts`, which uses Indian digit
+grouping (`₹2,49,000`, not `₹249,000`). There is no multi-currency layer in this
+build; a non-INR deployment would add a currency field to the plan catalogue and a
+single formatter swap, not a rewrite.
 
 ---
 

@@ -70,9 +70,9 @@ function blankWorkspace(session: { id: string; email: string; name: string }, sa
   const label = domain.includes('.') ? domain.split('.')[0] : domain
   return {
     id: `ws_${session.id.replace(/[^a-zA-Z0-9]/g, '').slice(-16)}`,
-    name: sample ? 'Northgate Review Desk' : `${label.charAt(0).toUpperCase()}${label.slice(1)} Workspace`,
+    name: sample ? 'Northgate Branch · KYC Desk' : `${label.charAt(0).toUpperCase()}${label.slice(1)} Workspace`,
     plan: 'standard',
-    seats: 10,
+    seats: 5,
     members: [
       { email: session.email, name: session.name, role: 'OWNER', status: 'active', addedAt: now },
       {
@@ -126,6 +126,34 @@ export function workspaceFor(session: { id: string; email: string; name: string;
     workspace.sample = false
   }
   state.workspaces.set(workspace.id, workspace)
+  return workspace
+}
+
+/**
+ * Ephemeral workspace for the public checker.
+ *
+ * It exists so metering, duplicate detection and rate limiting work without an
+ * account, and so nothing about the visitor is persisted. The plan is the free
+ * pilot and the members list is empty: there is nobody to invite.
+ */
+export function guestWorkspace(clientKey: string): WorkspaceRecord {
+  const state = sharedState()
+  const id = `guest_${createHash('sha256').update(clientKey).digest('hex').slice(0, 16)}`
+  const existing = state.workspaces.get(id)
+  if (existing) return existing
+  const now = new Date().toISOString()
+  const workspace: WorkspaceRecord = {
+    id,
+    name: 'Public document check',
+    plan: 'pilot',
+    seats: 0,
+    members: [],
+    billingEmail: null,
+    sample: false,
+    createdAt: now,
+    updatedAt: now,
+  }
+  state.workspaces.set(id, workspace)
   return workspace
 }
 

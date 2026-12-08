@@ -73,11 +73,18 @@ export type ApiKeyRecord = {
   createdBy: string
 }
 
+/** File-level forgery memory, scoped per workspace. No file bytes are stored. */
+export type ForensicMemory = {
+  items: Array<{ hash: string; histogram: number[]; size: number; seenAt: string }>
+  updatedAt: number
+}
+
 export type SharedState = {
   ephemeralSecret?: string
   workspaces: Map<string, WorkspaceRecord>
   usage: Map<string, UsageRecord>
   apiKeys: Map<string, ApiKeyRecord>
+  forensics: Map<string, ForensicMemory>
   /** Set when OCR traineddata cannot be loaded, so repeat calls fail fast. */
   ocrUnavailableUntil?: number
   ocrUnavailableReason?: string
@@ -99,6 +106,7 @@ export function sharedState(): SharedState {
       workspaces: new Map(),
       usage: new Map(),
       apiKeys: new Map(),
+      forensics: new Map(),
     }
     container[KEY] = state
   }
