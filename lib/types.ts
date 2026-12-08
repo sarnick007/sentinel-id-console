@@ -81,7 +81,7 @@ export type TriageResponse = {
   provider: string
   model: string
   offline: boolean
-  /** Why the offline engine answered instead of Gemini (never a secret). */
+  /** Why the offline engine answered instead of the assist model (never a secret). */
   offlineReason?: string
   latencyMs: number
   meta: { ai: string; mode: string; anonymous: boolean }

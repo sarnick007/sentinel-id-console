@@ -17,10 +17,12 @@ import { fuseAssessment, type ModelAssessment } from '@/lib/fusion'
 import { jsonError, jsonOk, safeFileLabel, clientKey, isCrossSiteMutation } from '@/lib/http'
 import { decodeQrPayload, verificationFromPayload } from '@/lib/qr-verification'
 import { documentTypeSchema } from '@/lib/schemas'
-import { getSession } from '@/lib/session'
+import { getSession, type SessionUser } from '@/lib/session'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { runtimeConfig } from '@/lib/env'
-import { sharedState } from '@/lib/store'
+import { sharedState, type ApiKeyRecord, type WorkspaceRecord } from '@/lib/store'
+import { authenticateBearer, checkQuota, recordUsage, workspaceFor } from '@/lib/workspace'
+import { getPlan } from '@/lib/plans'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -78,19 +80,59 @@ function toModelAssessment(raw: ModelSchema): ModelAssessment {
   }
 }
 
+/** Count one screening and report the resulting usage back to the caller. */
+function meterScreening(workspace: WorkspaceRecord) {
+  const usage = recordUsage(workspace, 'screening')
+  return {
+    id: workspace.id,
+    plan: workspace.plan,
+    screening: { used: usage.used, limit: usage.limit },
+  }
+}
+
 export async function POST(request: Request) {
   if (isCrossSiteMutation(request)) {
     return jsonError(403, 'FORBIDDEN_ORIGIN', 'Cross-site request rejected.')
   }
-  const session = await getSession()
-  if (!session) return jsonError(401, 'UNAUTHORIZED', 'Sign in to run a document screening.')
+  const config = runtimeConfig()
 
-  const limit = checkRateLimit(`analyze:${session.id}:${clientKey(request)}`, 20, 60_000)
+  // Two ways in: a machine client with a workspace API key, or a signed-in
+  // officer. Both are metered against the same workspace quota.
+  const authHeader = request.headers.get('authorization')
+  let api: { workspace: WorkspaceRecord; key: ApiKeyRecord } | null = null
+  let session: SessionUser | null = null
+  if (authHeader) {
+    const bearer = authenticateBearer(authHeader)
+    if (!bearer.ok) return jsonError(bearer.status, bearer.code, bearer.message)
+    if (!bearer.key.scopes.includes('screen')) {
+      return jsonError(403, 'SCOPE_MISSING', 'This API key is not allowed to run screenings.')
+    }
+    api = { workspace: bearer.workspace, key: bearer.key }
+  } else {
+    session = await getSession()
+    if (!session) return jsonError(401, 'UNAUTHORIZED', 'Sign in to run a document screening.')
+  }
+
+  const workspace = api ? api.workspace : workspaceFor(session as SessionUser)
+  const actor = api ? `api:${api.key.id}` : (session as SessionUser).id
+
+  const limit = checkRateLimit(`analyze:${actor}:${clientKey(request)}`, 20, 60_000)
   if (!limit.ok) {
     return jsonError(429, 'RATE_LIMITED', 'Too many screenings in a short window. Wait a moment and retry.', `Retry after ${limit.retryAfterSeconds}s.`)
   }
 
-  const config = runtimeConfig()
+  // Quota is a billing gate, not a security control: it is checked before OCR
+  // and model spend so a capped workspace cannot cost the operator money.
+  const quota = checkQuota(workspace, 'screening')
+  if (!quota.ok) {
+    return jsonError(
+      402,
+      'PLAN_QUOTA_EXCEEDED',
+      `This workspace has used ${quota.line.used} of ${quota.line.limit} ${quota.line.label.toLowerCase()} on the ${getPlan(workspace.plan).name} plan.`,
+      'Upgrade the plan or wait for the next billing period.',
+    )
+  }
+
   const declaredLength = Number(request.headers.get('content-length') ?? 0)
   if (Number.isFinite(declaredLength) && declaredLength > MAX_UPLOAD_BYTES + 512 * 1024) {
     return jsonError(413, 'PAYLOAD_TOO_LARGE', 'Upload exceeds the 10 MB limit.')
@@ -126,7 +168,7 @@ export async function POST(request: Request) {
   if (evidence.mismatchedType) {
     const label = documentType.data.replace(/-/g, ' ')
     appendAudit({
-      actor: session.id,
+      actor,
       action: 'SCREENING_BLOCKED',
       detail: `Document type mismatch: selected ${label}, filename/evidence suggested ${evidence.mismatchedType}`,
     })
@@ -213,7 +255,7 @@ export async function POST(request: Request) {
   if (ocrWarning) blockers.push(`Local OCR was unavailable: ${ocrWarning}`)
 
   if (aiStatus() === 'unconfigured') {
-    aiUnavailableReason = 'Gemini is not configured on this deployment (set GOOGLE_GENERATIVE_AI_API_KEY or AI_GATEWAY_API_KEY). Showing deterministic evidence only.'
+    aiUnavailableReason = 'No assist-model credential is configured on this deployment. Showing deterministic evidence only.'
   } else {
     const ocrSnippet = (ocr.text || modelText)
       ? `on-node OCR: ${ocr.text ? ocr.text.slice(0, 2500) : '[unavailable]'}\nmodel transcription (unverified): ${modelText ? modelText.slice(0, 2500) : '[none]'}`
@@ -241,7 +283,7 @@ Apply these document-specific checks: ${DOCUMENT_RULES[documentType.data].join('
       // Prefer the provider-specific, actionable reason (bad key, quota, model).
       aiUnavailableReason =
         aiDiagnostics().lastFailureReason ??
-        'Gemini did not return a structured assessment within the response budget. Deterministic evidence is shown instead.'
+        'The assist model did not return a structured assessment within the response budget. Deterministic evidence is shown instead.'
     }
   }
 
@@ -258,7 +300,7 @@ Apply these document-specific checks: ${DOCUMENT_RULES[documentType.data].join('
   })
 
   appendAudit({
-    actor: session.id,
+    actor,
     action: 'SCREENING_COMPLETED',
     detail: `${documentType.data} · ${fused.verdict} · evidence ${fused.confidence}% · risk ${fused.riskLevel} · ${(Date.now() - startedAt)}ms · hash ${preflightResult.sha256.slice(0, 12)}`,
   })
@@ -285,5 +327,6 @@ Apply these document-specific checks: ${DOCUMENT_RULES[documentType.data].join('
     latencyMs: Date.now() - startedAt,
     retention: 'none',
     meta: { mode: config.mode, ai: aiStatus(), modelConfigured: config.primaryModel, diagnostics: aiDiagnostics() },
+    workspace: meterScreening(workspace),
   })
 }

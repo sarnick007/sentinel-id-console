@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic'
 export const metadata = {
   title: 'SENTINEL-ID · A universal bridge from human intent to verified action',
   description:
-    'Gemini-powered triage and evidence-first document screening. Messy real-world input becomes a structured, verified, life-saving action plan. Decision support for humans, never an autonomous verdict.',
+    'Evidence-first document screening and intent triage for teams whose decisions have to survive a review. Messy real-world input becomes a structured, verified action plan — with a human accountable for every call.',
 }
 
 export default async function Home() {

@@ -4,19 +4,21 @@ import './globals.css'
 
 export const metadata: Metadata = {
   title: {
-    default: 'SENTINEL-ID · Universal bridge from human intent to verified action',
+    default: 'SENTINEL-ID · Turn messy real-world input into verified action',
     template: '%s · SENTINEL-ID',
   },
   description:
-    'Gemini-powered triage and evidence-first identity document screening for officers. Messy real-world input becomes structured, verified, life-saving action — with a human in the loop.',
+    'Evidence-first decision support for identity checks and emergency intake. Messy input becomes a structured, verified action plan — with a human accountable for every decision.',
   applicationName: 'SENTINEL-ID',
-  keywords: ['Gemini', 'document verification', 'identity fraud', 'emergency triage', 'India', 'PromptWars'],
+  keywords: ['document verification', 'identity fraud', 'emergency triage', 'intent triage', 'decision support', 'India'],
+  metadataBase: new URL(process.env.SENTINEL_PUBLIC_URL ?? 'http://localhost:3000'),
   authors: [{ name: 'SENTINEL-ID' }],
   robots: { index: true, follow: true },
   openGraph: {
-    title: 'SENTINEL-ID — human intent to verified action',
+    title: 'SENTINEL-ID — messy input to verified action',
     description:
-      'Voice notes, photos, SMS and messy papers become structured, verified action plans. Gemini reads intent; deterministic checks verify it; a human decides.',
+      'Voice notes, photos, SMS and messy papers become structured, verified action plans. The assist model reads intent; deterministic checks verify it; a human decides.',
+    siteName: 'SENTINEL-ID',
     type: 'website',
   },
   icons: {

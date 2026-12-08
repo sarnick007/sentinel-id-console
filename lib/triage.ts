@@ -70,7 +70,7 @@ export const actionPlanSchema = z.object({
 
 export type ActionPlan = z.infer<typeof actionPlanSchema>
 
-export const TRIAGE_SYSTEM_PROMPT = `You are SENTINEL-ID Bridge, a calm emergency triage assistant used across India.
+export const TRIAGE_SYSTEM_PROMPT = `You are SENTINEL-ID Triage, a calm emergency triage assistant used across India.
 
 Your job: convert messy, real-world input (voice note transcript, photo, SMS forward, medical papers) into a structured, verified, life-saving action plan for a non-expert caller.
 
@@ -257,7 +257,7 @@ function extractOfflineEntities(text: string): ActionPlan['entities'] {
 }
 
 /**
- * Always-available fallback. If Gemini is unreachable, the user still gets a
+ * Always-available fallback. If the assist model is unreachable, the user still gets a
  * usable, honest triage card instead of an error screen.
  */
 export function deterministicTriage(message: string, location?: string, hasAttachment = false): ActionPlan {
@@ -325,7 +325,7 @@ export function deterministicTriage(message: string, location?: string, hasAttac
     severity,
     headline: `${label.charAt(0).toUpperCase()}${label.slice(1)}${location ? ` near ${location}` : ''}`,
     summary:
-      'Gemini was unavailable, so this card was produced by the offline rules engine. It classifies the input conservatively and lists safe next steps without claiming any verification.',
+      'The assist model was unavailable, so this card was produced by the offline rules engine. It classifies the input conservatively and lists safe next steps without claiming any verification.',
     detectedLanguage: detectScript(message),
     englishTranslation: message.slice(0, 600),
     extractedFacts: [

@@ -17,7 +17,7 @@ export default function ErrorBoundary({ error, reset }: { error: Error & { diges
         </span>
         <h1 style={{ fontSize: 22 }}>This screen could not be rendered.</h1>
         <p className="muted" style={{ fontSize: 14 }}>
-          No data was submitted. If you were screening a document, nothing was stored. Retry, or sign in again if the
+          No data was submitted. If you were screening a document, nothing was stored. Retry, or sign in again if your
           session expired.
         </p>
         <div className="row">

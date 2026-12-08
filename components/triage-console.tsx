@@ -140,7 +140,7 @@ export function TriageConsole({ anonymous = true }: { anonymous?: boolean }) {
         <span className="row" style={{ gap: 8 }}>
           <Sparkles size={14} style={{ color: 'var(--accent)' }} />
           <span className="eyebrow" style={{ margin: 0 }}>
-            Gemini triage · live
+            Live intent triage
           </span>
         </span>
         <span className="row" style={{ gap: 6 }}>
@@ -390,7 +390,7 @@ export function TriageConsole({ anonymous = true }: { anonymous?: boolean }) {
           <div className="spread">
             <span className="row" style={{ gap: 6 }}>
               <span className={`chip ${result.offline ? 'warn' : 'accent'}`} title={result.offline ? result.offlineReason : undefined}>
-                {result.offline ? 'offline rules fallback' : `Gemini · ${result.model}`}
+                {result.offline ? 'offline rules fallback' : `assist model · ${result.model}`}
               </span>
               <span className="chip">{result.latencyMs} ms</span>
               <span className="chip">human makes the call</span>
@@ -398,7 +398,7 @@ export function TriageConsole({ anonymous = true }: { anonymous?: boolean }) {
             <span className="row" style={{ gap: 6 }}>
               {result.offline && (
                 <button type="button" className="btn ghost sm" onClick={() => void submit()}>
-                  <RefreshCw size={13} /> Retry with Gemini
+                  <RefreshCw size={13} /> Retry with the assist model
                 </button>
               )}
             </span>
@@ -407,7 +407,7 @@ export function TriageConsole({ anonymous = true }: { anonymous?: boolean }) {
           {result.offline && result.offlineReason && (
             <p className="banner warn" role="status" style={{ display: 'block' }}>
               <AlertTriangle size={13} style={{ verticalAlign: '-2px', marginRight: 6 }} />
-              Gemini did not answer: {result.offlineReason}
+              The assist model did not answer: {result.offlineReason}
             </p>
           )}
 

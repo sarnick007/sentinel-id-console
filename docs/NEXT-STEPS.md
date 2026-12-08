@@ -1,6 +1,10 @@
-# Next steps — from prototype to a live pitch
+# Setup and deployment
 
-Follow these in order. **You need exactly one key to demo properly** (Gemini). Everything else is optional or only needed after the hackathon.
+Follow these in order. **Only one key is needed for a full demo** — an assist-model
+key. Everything else is optional, or only needed once a real customer is live.
+
+> The website deliberately names no model vendor. In code the variable is
+> `GOOGLE_GENERATIVE_AI_API_KEY`; in the product it is always "the assist model".
 
 ---
 
@@ -8,7 +12,7 @@ Follow these in order. **You need exactly one key to demo properly** (Gemini). E
 
 | What | Why | Cost |
 | --- | --- | --- |
-| 1. Get a Gemini API key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | Without it the app runs in *offline engine* mode (works, but no Gemini) | Free tier, no card |
+| 1. Get an assist-model API key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | Without it the app runs in *offline engine* mode (works, but no model review) | Free tier, no card |
 | 2. Put it in `.env.local` as `GOOGLE_GENERATIVE_AI_API_KEY` | Turns on visual document review + generative triage | — |
 | 3. Deploy to Vercel with that one env var | Gives you a public URL for the pitch | Free |
 | 4. Run the 90-second demo script once, end to end | Judges notice when a demo breaks | — |
@@ -18,7 +22,7 @@ You can pitch **today** with only steps 1–2 done locally, or steps 1–3 for a
 
 ---
 
-## Step 1 — Get the Gemini API key (the only required one)
+## Step 1 — Get the assist-model key (the only required one)
 
 1. Go to **[aistudio.google.com/apikey](https://aistudio.google.com/apikey)** and sign in with the Google account you will present with.
 2. Click **Create API key**. If asked, let it create/select a project.
@@ -44,7 +48,7 @@ curl -s http://localhost:3000/api/health | jq '.ai'
 ```json
 {
   "status": "ready",
-  "attempts": ["google:google/gemini-3.5-flash-lite", "google:google/gemini-2.5-flash-lite"],
+  "attempts": ["google:google/gemini-…"],   // set SENTINEL_MODEL_VERBOSE=true to see real ids
   "lastFailureReason": null
 }
 ```
@@ -53,7 +57,7 @@ curl -s http://localhost:3000/api/health | jq '.ai'
 
 ---
 
-## Step 2 — Run it locally with Gemini on
+## Step 2 — Run it locally with the model on
 
 ```bash
 cd sentinel-id-console
@@ -71,11 +75,11 @@ GOOGLE_GENERATIVE_AI_API_KEY=AIza...your key...
 npm run dev
 ```
 
-Open <http://localhost:3000>. Confirm the landing page hero chip reads **Gemini live** (not *Offline-safe*), and `/api/health` shows `"status": "ready"`.
+Open <http://localhost:3000>. Confirm the console header chip reads **Assist model live** (not *Offline engine*), and `/api/health` shows `"status": "ready"`.
 
 If it still says offline: check the terminal for `[ai] attempt failed … [auth|quota|model-unavailable|network]` — that tag is the fix, not a mystery.
 
-> Heads-up: if you run inside a sandboxed/CI environment with no outbound internet, Gemini calls fail with a `network` signal and the app correctly falls back to the offline engine. That is expected outside a normal machine or Vercel.
+> Heads-up: if you run inside a sandboxed/CI environment with no outbound internet, model calls fail with a `network` signal and the app correctly falls back to the offline engine. That is expected outside a normal machine or Vercel.
 
 ---
 
@@ -94,7 +98,7 @@ If it still says offline: check the terminal for `[ai] attempt failed … [auth|
 5. Deploy. Then verify:
    - `https://your-app.vercel.app/api/health` → `mode: "demo"`, `ai.status: "ready"`.
    - Landing page → *Try live triage* → run the **Medical · voice note** sample.
-   - *Open the officer console* → **Use a sample capture** → *Specimen passport* → **Run screening** → confirm the model findings are non-empty (proves Gemini ran).
+   - *Open the officer console* → **Use a sample capture** → *Specimen passport* → **Run screening** → confirm the model findings are non-empty (proves the model ran).
 
 **If you add a database later**, Vercel sets `VERCEL_URL` automatically but you must set `SENTINEL_SESSION_SECRET` (`openssl rand -hex 32`) and `DATABASE_URL`, plus `SENTINEL_PUBLIC_URL=https://your-domain` — see Step 5.
 
@@ -108,15 +112,15 @@ Run this exact sequence twice, once on localhost and once on the deployed URL.
    - Expected: `CRITICAL · medical`, detected language *Hinglish (romanised Hindi)*, routing **112** / **108**, a first-aid step that defers to a clinician, and the location marked **unverified**.
 2. **Phishing SMS** sample → category `fraud`, routing **1930**.
 3. *Open the officer console* → **Use a sample capture** → *Specimen passport* → **Run screening**.
-   - Expected with Gemini live: MRZ check digits **pass**, MRZ↔printed-expiry **pass**, model findings populated, verdict `MANUAL_REVIEW`, confidence capped well below 100.
+   - Expected with the model live: MRZ check digits **pass**, MRZ↔printed-expiry **pass**, model findings populated, verdict `MANUAL_REVIEW`, confidence capped well below 100.
 4. **Audit trail** → chain-integrity banner reads *Chain intact*.
-5. **Settings** → deployment posture says *Gemini live* and *in-memory demo store*.
+5. **Settings** → deployment posture says *Assist model live* and *in-memory demo store*.
 
 Failure modes you should be able to explain out loud:
 
 | If this happens | What it means | What to say |
 | --- | --- | --- |
-| Banner: *Gemini did not answer: …quota exhausted* | Free tier cap | "It degrades to the deterministic engine by design — that's the safety property." |
+| Banner: *The assist model did not answer: …quota exhausted* | Free tier cap | "It degrades to the deterministic engine by design — that's the safety property." |
 | Verdict is `MANUAL_REVIEW` with high confidence | Correct behaviour: no issuer API exists | "It refuses to call anything genuine without issuer verification." |
 | *engine offline* on the OCR check | `tesseract.js` couldn't fetch language data | "OCR is on-node; if its data isn't provisioned we say so instead of guessing." |
 
@@ -196,9 +200,43 @@ Only needed for persistent cases, real officer logins, and Google OAuth.
 
 ## What I would do in your position, in order
 
-1. **Right now:** key → `.env.local` → `npm run dev` → confirm *Gemini live* → run the three demo scenarios. (20 minutes)
+1. **Right now:** key → `.env.local` → `npm run dev` → confirm *Assist model live* → run the three demo scenarios. (20 minutes)
 2. **Tonight:** deploy to Vercel with that single env var, run the demo on the deployed URL for a friend, fix anything that surprises you. (30 minutes)
 3. **Before the pitch:** rehearse `docs/PITCH.md` §4 and §8 out loud, and decide which two scenarios you'll show — you will not have time for more than two.
 4. **After the hackathon:** Step 5 (database + accounts), then start the issuer-integration conversation; that is the only thing standing between this and a real pilot.
 
 One thing I'd flag honestly: the weakest point in a live demo is the free-tier quota, not the code. If the venue Wi-Fi or the quota fails, the app will look like it's "not using AI" — so either link billing for the event or lean into the offline engine as a *feature* and say it out loud before the judge asks.
+
+---
+
+## Step 6 — Running this as a business, not a demo
+
+The product now ships the commercial layer in the same repo. Nothing extra to
+install; it works in demo mode out of the box.
+
+| Surface | Where | What to check |
+| --- | --- | --- |
+| Pricing page | `/pricing` | Plans, annual saving, comparison table, procurement FAQ |
+| Sign-up | `/sign-up` | Pilots start on the free **Pilot** plan (`100 / 300 / 1,000`) |
+| Billing & usage | console → **Billing & usage** | Live meters, 7-day volume, plan change, billing contact |
+| Team & API | console → **Team & API** | Seats enforced by plan, invite/remove, scoped API keys |
+| Developer API | `/api/triage`, `/api/analyze` | `Authorization: Bearer snl_live_…`, `402` when the allowance is spent |
+
+What is real: plan limits are declared once in `lib/plans.ts` and enforced in the
+request path **before** any OCR or model spend; usage is metered per workspace and
+per UTC month; API keys are stored as SHA-256 hashes, scoped, revocable and shown
+exactly once; every commercial mutation lands in the audit ledger.
+
+What is deliberately not real: **no card processor**. A plan change provisions
+the limits and returns `billing.status: "pending-payment"`. `docs/SAAS.md` §4
+lists exactly what the provider integration must add (checkout session, signed
+webhook, idempotent replay, dunning). Say this plainly rather than implying a
+working checkout.
+
+Demo workspaces start with sample usage so the billing screens are populated —
+they are labelled `sample` in the UI and the API. A real account (database
+configured) starts at zero on the Pilot plan.
+
+For the commercial narrative — wedge, moats, unit economics, land-and-expand,
+risks — read [`docs/BUSINESS.md`](docs/BUSINESS.md). For the five-minute
+commercial demo order, see §10 there.

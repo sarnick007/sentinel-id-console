@@ -11,7 +11,6 @@
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.133",
-    "@vercel/connect": "^2.0.2",
     "ai": "^7.0.93",
     "better-auth": "^1.7.3",
     "clsx": "^2.1.1",

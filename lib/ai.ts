@@ -4,12 +4,12 @@ import { z } from 'zod'
 import { runtimeConfig } from '@/lib/env'
 
 /**
- * Provider-agnostic Gemini layer.
+ * Provider-agnostic assist-model layer.
  *
  * Order of preference:
- *  1. Google Generative AI API key (`GOOGLE_GENERATIVE_AI_API_KEY` / `GEMINI_API_KEY`)
+ *  1. Direct provider API key (`GOOGLE_GENERATIVE_AI_API_KEY` / `GEMINI_API_KEY`)
  *     — direct, best for self-hosting and a hackathon deployment.
- *  2. Vercel AI Gateway (`AI_GATEWAY_API_KEY`) — the same Gemini models via a
+ *  2. AI Gateway (`AI_GATEWAY_API_KEY`) — the same models via a
  *     single egress endpoint.
  *
  * If neither is configured the caller transparently falls back to the local
@@ -23,7 +23,7 @@ export type ModelAttempt = { model: string; provider: 'google' | 'gateway' }
 const config = runtimeConfig()
 
 /**
- * Google model ids are served as `google/gemini-…` by the AI Gateway but the
+ * Provider-prefixed ids are served as `google/…` by the AI Gateway but the
  * direct SDK expects the bare id, so the prefix is stripped here.
  */
 const googleModelId = (model: string) => model.replace(/^google\//, '')
@@ -139,19 +139,19 @@ export function classifyModelFailure(message: string): ModelFailureSignal {
 function actionableReason(message: string): string {
   switch (classifyModelFailure(message)) {
     case 'auth':
-      return 'Gemini rejected the API key (invalid or revoked). Update GOOGLE_GENERATIVE_AI_API_KEY on this deployment.'
+      return 'The assist model rejected the API key (invalid or revoked). Update GOOGLE_GENERATIVE_AI_API_KEY on this deployment.'
     case 'region':
-      return 'Gemini is not available from this deployment region. Move the deployment or use a supported region.'
+      return 'The assist model is not available from this deployment region. Move the deployment or use a supported region.'
     case 'quota':
-      return 'Gemini rate limit or free-tier quota exhausted. Wait for the reset window or raise the quota.'
+      return 'Assist-model rate limit or free-tier quota exhausted. Wait for the reset window or raise the quota.'
     case 'model-unavailable':
-      return 'The configured Gemini model is unavailable for this key. Set SENTINEL_MODEL to a model your project can use (see /api/health).'
+      return 'The configured model is unavailable for this key. Set SENTINEL_MODEL to a model your project can use (see /api/health).'
     case 'network':
-      return 'This environment cannot reach the Gemini API (no outbound network egress to generativelanguage.googleapis.com). Allow that host, or run the console in offline/demo mode.'
+      return 'This environment cannot reach the model provider (no outbound network egress). Allow that host, or run the console in offline/demo mode.'
     case 'timeout':
-      return 'Gemini did not answer within the response budget. Deterministic evidence is shown instead.'
+      return 'The assist model did not answer within the response budget. Deterministic evidence is shown instead.'
     default:
-      return 'Gemini analysis failed. Deterministic evidence is shown instead.'
+      return 'Assist-model analysis failed. Deterministic evidence is shown instead.'
   }
 }
 

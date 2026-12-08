@@ -7,6 +7,8 @@
  * chain, rate limits, case store), so everything hangs off `globalThis`.
  */
 
+import type { PlanId } from '@/lib/plans'
+
 type AuditRecord = {
   id: string
   action: string
@@ -30,8 +32,52 @@ type CaseRow = {
   updatedAt?: string
 }
 
+export type WorkspaceRecord = {
+  id: string
+  name: string
+  plan: PlanId
+  seats: number
+  members: Array<{
+    email: string
+    name: string
+    role: 'OWNER' | 'ADMIN' | 'ANALYST' | 'VIEWER'
+    status: 'active' | 'invited'
+    addedAt: string
+  }>
+  billingEmail: string | null
+  /** Demo workspaces are pre-filled with sample counters, always labelled in UI. */
+  sample?: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export type UsageRecord = {
+  period: string
+  screening: number
+  triage: number
+  api: number
+  updatedAt: number
+}
+
+export type ApiKeyRecord = {
+  id: string
+  workspaceId: string
+  name: string
+  prefix: string
+  last4: string
+  hash: string
+  scopes: string[]
+  createdAt: string
+  lastUsedAt: string | null
+  revokedAt: string | null
+  createdBy: string
+}
+
 export type SharedState = {
   ephemeralSecret?: string
+  workspaces: Map<string, WorkspaceRecord>
+  usage: Map<string, UsageRecord>
+  apiKeys: Map<string, ApiKeyRecord>
   /** Set when OCR traineddata cannot be loaded, so repeat calls fail fast. */
   ocrUnavailableUntil?: number
   ocrUnavailableReason?: string
@@ -46,7 +92,14 @@ export function sharedState(): SharedState {
   const container = globalThis as unknown as Record<symbol, SharedState | undefined>
   let state = container[KEY]
   if (!state) {
-    state = { audit: new Map(), cases: new Map(), rate: new Map() }
+    state = {
+      audit: new Map(),
+      cases: new Map(),
+      rate: new Map(),
+      workspaces: new Map(),
+      usage: new Map(),
+      apiKeys: new Map(),
+    }
     container[KEY] = state
   }
   return state

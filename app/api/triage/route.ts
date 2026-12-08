@@ -4,6 +4,9 @@ import { jsonError, jsonOk, clientKey, isCrossSiteMutation } from '@/lib/http'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { getSession } from '@/lib/session'
 import { runtimeConfig } from '@/lib/env'
+import { getPlan } from '@/lib/plans'
+import type { ApiKeyRecord, WorkspaceRecord } from '@/lib/store'
+import { authenticateBearer, checkQuota, quotaState, recordUsage, workspaceFor } from '@/lib/workspace'
 import { ALLOWED_MIME, sniffFileType } from '@/lib/documents'
 import { TRIAGE_DISCLAIMER, TRIAGE_SYSTEM_PROMPT, actionPlanSchema, deterministicTriage, emergencyRouting, verifyInputs, type ActionPlan } from '@/lib/triage'
 
@@ -25,14 +28,54 @@ export async function POST(request: Request) {
     return jsonError(403, 'FORBIDDEN_ORIGIN', 'Cross-site request rejected.')
   }
   const config = runtimeConfig()
-  const session = await getSession()
+
+  // Machine clients authenticate with a workspace API key; everything else
+  // uses the signed-in officer session or the rate-limited public demo.
+  const authHeader = request.headers.get('authorization')
+  let apiKey: ApiKeyRecord | null = null
+  let workspace: WorkspaceRecord | null = null
+  let session = null as Awaited<ReturnType<typeof getSession>>
+
+  if (authHeader) {
+    const bearer = authenticateBearer(authHeader)
+    if (!bearer.ok) return jsonError(bearer.status, bearer.code, bearer.message)
+    if (!bearer.key.scopes.includes('triage')) {
+      return jsonError(403, 'SCOPE_MISSING', 'This API key is not allowed to run triage.')
+    }
+    apiKey = bearer.key
+    workspace = bearer.workspace
+    if (!checkQuota(workspace, 'triage').ok) {
+      const state = quotaState(workspace).lines.find((line) => line.kind === 'triage')
+      return jsonError(
+        402,
+        'PLAN_QUOTA_EXCEEDED',
+        `This workspace has used ${state?.used} of ${state?.limit} intent triages on the ${getPlan(workspace.plan).name} plan.`,
+        'Upgrade the plan or wait for the next billing period.',
+      )
+    }
+  } else {
+    session = await getSession()
+    if (session) {
+      workspace = workspaceFor(session)
+      const triageQuota = checkQuota(workspace, 'triage')
+      if (!triageQuota.ok) {
+        return jsonError(
+          402,
+          'PLAN_QUOTA_EXCEEDED',
+          `This workspace has used ${triageQuota.line.used} of ${triageQuota.line.limit} intent triages on the ${getPlan(workspace.plan).name} plan.`,
+          'Upgrade the plan in billing, or wait for the next period.',
+        )
+      }
+    }
+  }
+
   // Anonymous triage is allowed for the public demo; rate limited harder.
-  const identity = session ? `user:${session.id}` : `anon:${clientKey(request)}`
-  if (!session && !config.allowPublicDemo) {
+  const identity = apiKey ? `key:${apiKey.id}` : session ? `user:${session.id}` : `anon:${clientKey(request)}`
+  if (!session && !apiKey && !config.allowPublicDemo) {
     return jsonError(401, 'UNAUTHORIZED', 'Sign in to use triage on this deployment.')
   }
 
-  const limit = checkRateLimit(`triage:${identity}`, session ? 20 : 6, 60_000)
+  const limit = checkRateLimit(`triage:${identity}`, session || apiKey ? 20 : 6, 60_000)
   if (!limit.ok) {
     return jsonError(429, 'RATE_LIMITED', 'Too many triage requests. Wait a moment and try again.', `Retry after ${limit.retryAfterSeconds}s.`)
   }
@@ -100,7 +143,7 @@ Produce the structured triage action plan. Determine the language of the input y
 
     if (result) {
       plan = result.object
-      provider = `Gemini (${result.provider})`
+      provider = `assist model (${result.provider})`
       model = result.model
     }
   }
@@ -122,10 +165,13 @@ Produce the structured triage action plan. Determine the language of the input y
   const latencyMs = Date.now() - startedAt
 
   appendAudit({
-    actor: session?.id ?? `anonymous:${clientKey(request)}`,
+    actor: apiKey ? `api:${apiKey.id}` : (session?.id ?? `anonymous:${clientKey(request)}`),
     action: 'TRIAGE_COMPLETED',
     detail: `${merged.category}/${merged.severity} · ${offline ? 'offline rules' : model} · ${latencyMs}ms`,
   })
+
+  // Meter AFTER the work so a failed validation above is never billed.
+  const usage = workspace ? recordUsage(workspace, 'triage') : null
 
   return jsonOk({
     plan: merged,
@@ -135,7 +181,10 @@ Produce the structured triage action plan. Determine the language of the input y
     offline,
     offlineReason,
     latencyMs,
-    meta: { ai: aiStatus(), mode: config.mode, anonymous: !session, diagnostics: aiDiagnostics() },
+    meta: { ai: aiStatus(), mode: config.mode, anonymous: !session && !apiKey, diagnostics: aiDiagnostics() },
+    workspace: workspace
+      ? { id: workspace.id, plan: workspace.plan, triage: { used: usage?.used ?? null, limit: usage?.limit ?? null } }
+      : null,
   })
 }
 

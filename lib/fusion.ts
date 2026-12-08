@@ -63,7 +63,7 @@ export function fuseAssessment(input: {
   if (!model) {
     findings.push(
       input.aiUnavailableReason ??
-        'Gemini visual review was unavailable; results are based on deterministic checks and local OCR only.',
+        'Automated visual review was unavailable; results are based on deterministic checks and local OCR only.',
     )
     blockers.push('Visual tamper review was not completed.')
   } else {
@@ -148,7 +148,7 @@ export function fuseAssessment(input: {
     aiFindings: Array.from(new Set(findings)).slice(0, 12),
     failedChecks: Array.from(new Set(blockers)).slice(0, 10),
     rulesApplied: rules,
-    provider: model && input.modelMeta ? `Gemini (${input.modelMeta.provider})` : 'deterministic engine (no model)',
+    provider: model && input.modelMeta ? `assist model (${input.modelMeta.provider})` : 'deterministic engine (no model)',
     model: input.modelMeta?.model ?? 'rules-v3 + local OCR',
     evidence: {
       deterministicScore,
