@@ -5,7 +5,7 @@ import { runtimeConfig } from '@/lib/env'
 export const dynamic = 'force-dynamic'
 
 export const metadata = {
-  title: 'SENTINEL-ID · A universal bridge from human intent to verified action',
+  title: 'SENTINEL-ID · Turn messy real-world input into verified action',
   description:
     'Evidence-first document screening and intent triage for teams whose decisions have to survive a review. Messy real-world input becomes a structured, verified action plan — with a human accountable for every call.',
 }

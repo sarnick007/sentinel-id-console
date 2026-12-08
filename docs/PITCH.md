@@ -128,3 +128,71 @@ input ─┬─ text ────────────┐
 | `app/api/triage/route.ts` | the bridge endpoint |
 | `lib/audit.ts` | hash-chained ledger + verification |
 | `docs/SECURITY.md` | the audit: what was broken, what replaced it |
+
+---
+
+## 11. The commercial pitch (post-hackathon version)
+
+If the room is not a judging panel but a buyer, an investor or a design partner,
+the same product is pitched differently. Nothing in the demo changes — the framing
+does.
+
+### The sentence to open with
+
+> "We sell the layer that makes an AI decision **defensible**. The customer already
+> has a person making this call by hand; we make that person faster, consistent,
+> and able to show their reasoning."
+
+### What is being sold, in buyer language
+
+| Buyer pain | What they buy | What they see in the product |
+| --- | --- | --- |
+| "Our KYC reviewers reject documents inconsistently and cannot explain why" | A per-check evidence record with a confidence cap | Screening console: MRZ/Verhoeff checks, tamper signals, "needs issuer check" labels |
+| "Our intake desk re-interviews every caller because the note is unusable" | Structure extracted from messy narration, with provenance per field | Triage console: facts with source, actions with owner + urgency + script, dispatch handoff |
+| "Our auditors ask who approved what, and we cannot answer" | A hash-chained ledger with live integrity verification | Audit trail with chain status, export, per-event hash |
+| "Our vendor wants us to trust a black box" | The opposite: code that overrules the model | Settings: what is fixed by design, what is not configured |
+| "Engineering says integration is a six-month project" | The same engine as an API, metered and scoped | Billing & usage → API keys → `curl` `/api/triage` |
+
+### The five commercial objections and the answers
+
+1. **"Is this just a wrapper?"** No — the wrapper is 15% of the code. The value is
+   the deterministic check library, the fusion policy (a model may add at most 12
+   points), and the audit chain. Turn the model off and the product still answers;
+   that is the test.
+2. **"What happens when the model is wrong?"** It cannot produce a `GENUINE`
+   verdict on its own, cannot raise confidence past the evidence, and cannot take
+   an action. Wrong looks like `MANUAL_REVIEW`, which is the correct commercial
+   outcome for a buyer.
+3. **"Why not build it in-house?"** They will try, and they will rebuild the same
+   three things badly: MRZ/checksum validation, a fusion policy that survives an
+   auditor, and a tamper-evident ledger. That is the product.
+4. **"What does it cost us at scale?"** The plan table is public and enforced in
+   the API. Limits are visible before they are hit, and the 402 names the limit.
+   No surprise overage invoice.
+5. **"Can we deploy it inside our boundary?"** Enterprise: in-region or on-premise
+   model endpoint, SSO, signed audit export, contractual residency. Say "yes, as
+   an engagement" — not "yes, click here".
+
+### Pricing logic in one line
+
+Free to prove it (Pilot), $790 to run a desk (Standard), from $3,200 to pass a
+security review and deploy in-region (Enterprise). The free tier costs almost
+nothing to serve because the deterministic engine answers without a model key.
+
+### The demo order that sells it (5 minutes)
+
+Landing page → triage one messy Hinglish sentence → point at the verification
+column → screen the specimen passport → show the confidence-cap footnote → audit
+trail chain status → Billing & usage meters → issue a key → call the API in a
+terminal → **close on**: *"nothing here takes a consequential action without a
+person."*
+
+### What not to claim
+
+- Not a government registry lookup, not a biometric match, not a legal
+  determination.
+- Not a finished payments stack: plan changes provision limits and return
+  `pending-payment`; a provider webhook is the next engineering step
+  (`docs/SAAS.md` §4).
+- Not "trained on your data". Inputs are processed to produce a response and are
+  not retained on the free plan.
