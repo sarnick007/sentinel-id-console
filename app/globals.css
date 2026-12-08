@@ -3493,9 +3493,20 @@ html {
   .pane-card,
   .triage-result,
   .severity,
-  .usage-value {
+  .usage-value,
+  .working-panel,
+  .outcome-card,
+  .forensic-tile,
+  .layman-strip,
+  .dropzone {
     opacity: 1 !important;
     transform: none !important;
+    animation: none !important;
+  }
+  /* The indeterminate route bar is decorative motion; hide it rather than freeze
+     it as a static 40%-wide stripe that reads like a rendering glitch. */
+  .top-progress {
+    display: none;
   }
   .problem-card:hover,
   .pillar:hover,
@@ -4071,4 +4082,14 @@ html {
   width: 40%;
   background: linear-gradient(90deg, transparent, var(--accent), transparent);
   animation: sentinel-sweep 1.15s var(--ease) infinite;
+}
+
+/* A static stripe under reduced motion reads as a stuck progress bar. */
+@media (prefers-reduced-motion: reduce) {
+  .top-progress::after {
+    width: 100%;
+    opacity: 0.35;
+    background: var(--line);
+    animation: none;
+  }
 }
