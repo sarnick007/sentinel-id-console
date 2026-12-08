@@ -4,6 +4,7 @@ const COLUMNS = [
   {
     title: 'Product',
     links: [
+      { href: '/check', label: 'Check a document (free)' },
       { href: '/#product', label: 'Document screening' },
       { href: '/#product', label: 'Intent triage' },
       { href: '/#workflow', label: 'Evidence pipeline' },
