@@ -32,6 +32,7 @@ import { runtimeConfig } from '@/lib/env'
 import { sharedState, type ApiKeyRecord, type WorkspaceRecord } from '@/lib/store'
 import { authenticateBearer, checkQuota, guestWorkspace, recordUsage, workspaceFor } from '@/lib/workspace'
 import { getPlan } from '@/lib/plans'
+import { extractTextWithVision, visionStatus } from '@/lib/services/vision'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -235,8 +236,25 @@ async function runScreening(request: Request, options: { anonymous: boolean }): 
     ),
   ])
   const qrPromise = decodeQrPayload(asFile())
+  // Cloud Vision runs in parallel with the on-node engine when it is configured, and
+  // only for signed-in screenings (the public checker stays model- and cloud-free so a
+  // free national service cannot rack up per-request cloud billing).
+  const visionPromise = !options.anonymous && visionStatus() === 'ready'
+    ? extractTextWithVision(bytes, file.type)
+    : Promise.resolve(null)
 
-  const [ocr, qrDecoded] = await Promise.all([ocrPromise, qrPromise])
+  const [localOcr, qrDecoded, vision] = await Promise.all([ocrPromise, qrPromise, visionPromise])
+  /**
+   * Choose the better text read. Vision wins on photographed pages (skew, shadow,
+   * watermark); Tesseract wins on flat scans and is free. "Better" is the read with
+   * more characters, because every downstream check depends on having the fields.
+   * Whichever wins, the source is reported to the officer.
+   */
+  const ocr =
+    vision && vision.text.length > localOcr.text.length
+      ? { ...localOcr, text: vision.text, confidence: localOcr.confidence, languages: `${localOcr.languages}+vision` }
+      : localOcr
+  const ocrEngine = vision && vision.text.length > localOcr.text.length ? 'google-vision' : 'on-node'
 
   // Remember OCR failure for a few minutes: retrying the same broken download on
   // every upload just burns the time budget and delays the officer.
@@ -377,6 +395,8 @@ Apply these document-specific checks: ${DOCUMENT_RULES[documentType.data].join('
       isPdf: preflightResult.isPdf,
     },
     ocr: {
+      engine: ocrEngine,
+      visionAvailable: visionStatus() === 'ready',
       characters: ocr.text.length,
       confidence: ocr.confidence,
       languages: ocr.languages,

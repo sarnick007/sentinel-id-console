@@ -128,7 +128,10 @@ export type ModelFailureSignal = 'auth' | 'region' | 'quota' | 'model-unavailabl
 /** Classify a provider error into something an operator can act on. */
 export function classifyModelFailure(message: string): ModelFailureSignal {
   if (/API key not valid|API_KEY_INVALID|invalid api key|unauthenticated|401/i.test(message)) return 'auth'
-  if (/not supported in your country|region|FAILED_PRECONDITION.*location/i.test(message)) return 'region'
+  // Check location *before* the generic "not supported" model rule below, or a
+  // geography error is misreported as a missing model and the operator is told to
+  // change SENTINEL_MODEL instead of moving the deployment.
+  if (/not supported in your country|unsupported region|region not supported|location is not supported|FAILED_PRECONDITION.*location/i.test(message)) return 'region'
   if (/quota|RESOURCE_EXHAUSTED|429|rate limit/i.test(message)) return 'quota'
   if (/no longer available|not found|404|is not supported|model.*does not exist/i.test(message)) return 'model-unavailable'
   if (/cannot connect|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|socket disconnected|network|fetch failed|certificate/i.test(message)) return 'network'

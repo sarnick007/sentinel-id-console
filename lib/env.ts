@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { sharedState } from '@/lib/store'
+import { enabledProviders } from '@/lib/oauth'
 
 /**
  * Central runtime configuration.
@@ -47,6 +48,12 @@ export type RuntimeConfig = {
   /** Allow the one-click demo officer login (never in production unless forced). */
   allowDemoLogin: boolean
   maxUploadBytes: number
+  /** At least one social sign-in provider has a complete credential pair. */
+  socialSignIn: boolean
+  /** Which providers the sign-in page will offer. */
+  socialProviders: string[]
+  /** Google Cloud Vision OCR credential is present. */
+  googleVision: boolean
 }
 
 /**
@@ -110,6 +117,9 @@ export function runtimeConfig(): RuntimeConfig {
     allowPublicDemo: process.env.SENTINEL_PUBLIC_DEMO === undefined ? true : isTruthy(process.env.SENTINEL_PUBLIC_DEMO),
     allowDemoLogin,
     maxUploadBytes: 10 * 1024 * 1024,
+    socialProviders: enabledProviders().map((provider) => provider.id),
+    socialSignIn: enabledProviders().length > 0,
+    googleVision: Boolean(trimmed(process.env.GOOGLE_VISION_API_KEY) || trimmed(process.env.GOOGLE_API_KEY)),
   }
 }
 

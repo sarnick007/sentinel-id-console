@@ -245,9 +245,11 @@ export function webpForensics(bytes: Buffer): {
   hasExif: boolean
   hasXmp: boolean
   hasAlpha: boolean
+  /** First known editor found in the EXIF/XMP payload, if any. */
+  editorNamed: string | null
 } {
   const isWebp = bytes.length > 12 && bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WEBP'
-  const result = { isWebp, chunks: [] as string[], hasExif: false, hasXmp: false, hasAlpha: false }
+  const result = { isWebp, chunks: [] as string[], hasExif: false, hasXmp: false, hasAlpha: false, editorNamed: null as string | null }
   if (!isWebp) return result
   let offset = 12
   while (offset + 8 <= bytes.length) {
@@ -261,6 +263,14 @@ export function webpForensics(bytes: Buffer): {
       result.hasAlpha = (flags & 0x10) !== 0
       result.hasExif = result.hasExif || (flags & 0x08) !== 0
       result.hasXmp = result.hasXmp || (flags & 0x04) !== 0
+    }
+    // Editors name themselves in the XMP packet or the EXIF Software tag, both of
+    // which live inside a chunk we can read without decoding pixels.
+    if (type === 'XMP ' || type === 'EXIF') {
+      const payload = bytes.subarray(offset + 8, Math.min(bytes.length, offset + 8 + Math.min(size, 16_384)))
+      const text = payload.toString('latin1').toLowerCase()
+      const editor = SOFTWARE_MARKERS.find((marker) => text.includes(marker))
+      if (editor && !result.editorNamed) result.editorNamed = editor
     }
     offset += 8 + size + (size % 2)
   }
@@ -413,16 +423,23 @@ export function checkDuplicates(workspaceId: string, hash: string, histogram: nu
   }
 }
 
-/** Coarse byte histogram: 64 buckets, normalised by file size. */
+/**
+ * Coarse byte histogram: 64 buckets holding each bucket's share of the file.
+ *
+ * The shares sum to 1, which is what makes the L1 distance in
+ * `checkDuplicates` comparable to a fixed threshold. Sampling every Nth byte
+ * keeps this O(4096) regardless of upload size.
+ */
 export function byteHistogram(bytes: Buffer): number[] {
-  const buckets = new Array(64).fill(0)
+  const buckets = new Array<number>(64).fill(0)
   const step = Math.max(1, Math.floor(bytes.length / 4096))
   let counted = 0
   for (let index = 0; index < bytes.length; index += step) {
-    buckets[bytes[index] >> 2] += 1
+    const bucket = (bytes[index] ?? 0) >> 2
+    buckets[bucket] = (buckets[bucket] ?? 0) + 1
     counted += 1
   }
-  return buckets.map((value) => Math.round((value / Math.max(1, counted)) * 1000))
+  return buckets.map((value) => value / Math.max(1, counted))
 }
 
 /**

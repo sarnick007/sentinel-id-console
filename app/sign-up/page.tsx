@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
 import { AuthForm } from '@/components/auth-form'
+import { enabledProviders } from '@/lib/oauth'
 import { getSession } from '@/lib/session'
 import { runtimeConfig } from '@/lib/env'
 
@@ -18,6 +19,11 @@ export default async function SignUpPage() {
     <AuthForm
       mode="sign-up"
       accountsEnabled={config.databaseConfigured && !config.sessionSecretEphemeral}
+      providers={
+        config.databaseConfigured && !config.sessionSecretEphemeral
+          ? enabledProviders().map((provider) => ({ id: provider.id, label: provider.label }))
+          : []
+      }
       demoEnabled={config.allowDemoLogin}
     />
   )

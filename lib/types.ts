@@ -50,6 +50,9 @@ export type ScreeningResult = {
     isPdf: boolean
   }
   ocr?: {
+    /** Which engine produced the text the checks ran on. */
+    engine?: 'on-node' | 'google-vision'
+    visionAvailable?: boolean
     characters: number
     confidence: number
     languages: string

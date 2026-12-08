@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
   AlertTriangle,
@@ -13,10 +13,13 @@ import {
   FileText,
   Info,
   Loader2,
+  PlayCircle,
   ShieldCheck,
   Sparkles,
   X,
 } from 'lucide-react'
+import { ReasoningPanel } from '@/components/reasoning-panel'
+import { prepareImageForUpload } from '@/lib/client/image-prep'
 import type { ScreeningResult } from '@/lib/types'
 import {
   BILINGUAL,
@@ -51,6 +54,57 @@ export function DocumentCheck() {
   const inputRef = useRef<HTMLInputElement>(null)
 
   const [dragging, setDragging] = useState(false)
+  const [sampleRunning, setSampleRunning] = useState<string | null>(null)
+  const [prep, setPrep] = useState<{ originalBytes: number; bytes: number; note?: string } | null>(null)
+  const [capabilities, setCapabilities] = useState<{ assistModel: boolean; visionOcr: boolean; summary: string } | null>(null)
+
+  // Ask the server what it can actually do, so the page never implies a stage ran
+  // that this deployment cannot run. Failure is silent: the page works either way.
+  useEffect(() => {
+    let cancelled = false
+    void fetch('/api/capabilities')
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (!cancelled && data) {
+          setCapabilities({ assistModel: data.assistModel, visionOcr: data.visionOcr, summary: data.summary })
+        }
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  /**
+   * One-click sample: runs the same public pipeline as a real upload, from bytes
+   * generated on the server. Nothing is uploaded from this device.
+   */
+  async function runSample(id: string) {
+    setError('')
+    setResult(null)
+    setSampleRunning(id)
+    setStage('reading')
+    setStageIndex(1)
+    try {
+      const response = await fetch('/api/analyze/sample', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id }),
+      })
+      const data = await response.json().catch(() => null)
+      if (!response.ok) throw new Error(data?.error ?? 'That sample could not be run.')
+      setStage('checking')
+      setStageIndex(2)
+      setResult(data as ScreeningResult)
+      setStage('done')
+      setTier('simple')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'That sample could not be run.')
+      setStage('choose')
+    } finally {
+      setSampleRunning(null)
+    }
+  }
 
   const pickFile = useCallback((next: File | null) => {
     setError('')
@@ -92,8 +146,12 @@ export function DocumentCheck() {
     ]
 
     try {
+      // Downscale on this device first: a 12 MP phone photo is a 4-second upload
+      // and buys the pipeline nothing beyond ~2000px on the long edge.
+      const prepared = await prepareImageForUpload(file)
+      setPrep(prepared.optimised ? prepared : null)
       const body = new FormData()
-      body.append('file', file)
+      body.append('file', prepared.file)
       body.append('documentType', documentType)
       const controller = new AbortController()
       const timeout = window.setTimeout(() => controller.abort(), 95_000)
@@ -120,6 +178,7 @@ export function DocumentCheck() {
 
   function reset() {
     setFile(null)
+    setPrep(null)
     setResult(null)
     setError('')
     setStage('choose')
@@ -152,6 +211,11 @@ export function DocumentCheck() {
           Upload a photo of an official document. We look for signs that the file was edited, and explain what we found in
           plain language — without storing your document.
         </p>
+        {capabilities && (
+          <p className="capability-line" aria-live="polite">
+            <Info size={12} aria-hidden="true" /> {capabilities.summary}
+          </p>
+        )}
       </div>
 
       {stage !== 'done' && (
@@ -183,6 +247,33 @@ export function DocumentCheck() {
               ))}
             </div>
 
+            <div className="sample-strip" role="group" aria-label="Run a sample case">
+              <span className="section-label">No document handy? Run a sample</span>
+              <div className="sample-row">
+                {[
+                  { id: 'genuine-capture', label: 'Genuine capture', tone: 'ok' },
+                  { id: 'edited-photo', label: 'Edited photo', tone: 'warn' },
+                  { id: 'certificate-rewritten', label: 'Rewritten PDF', tone: 'danger' },
+                ].map((sample) => (
+                  <button
+                    key={sample.id}
+                    type="button"
+                    className={`sample-btn ${sample.tone}`}
+                    onClick={() => void runSample(sample.id)}
+                    disabled={sampleRunning !== null || working}
+                    aria-label={`Run the ${sample.label} sample case`}
+                  >
+                    {sampleRunning === sample.id ? (
+                      <Loader2 size={12} className="spin" aria-hidden="true" />
+                    ) : (
+                      <PlayCircle size={12} aria-hidden="true" />
+                    )}
+                    {sample.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div
               className={`dropzone ${dragging ? 'dragging' : ''}`}
               onClick={() => inputRef.current?.click()}
@@ -204,7 +295,12 @@ export function DocumentCheck() {
                   inputRef.current?.click()
                 }
               }}
-              aria-label="Choose a document photo"
+              aria-label={
+                file
+                  ? `Selected file ${file.name}, ${(file.size / 1024 / 1024).toFixed(2)} megabytes. Activate to choose a different file.`
+                  : 'Add a document: take a photo or choose a JPEG, PNG, WebP or PDF, up to 10 megabytes'
+              }
+              aria-describedby="dropzone-hint"
             >
               <input
                 ref={inputRef}
@@ -216,6 +312,10 @@ export function DocumentCheck() {
               />
               <Camera size={26} aria-hidden="true" />
               <strong>{file ? file.name : 'Take a photo or choose a file'}</strong>
+              <span id="dropzone-hint" className="sr-only">
+                Accepted formats: JPEG, PNG, WebP and PDF up to 10 megabytes. The file is processed in memory and is not
+                stored.
+              </span>
               <span>{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB` : BILINGUAL.uploadHint}</span>
               {!file && <small className="hindi">{BILINGUAL.uploadHintHi}</small>}
             </div>
@@ -307,6 +407,15 @@ export function DocumentCheck() {
               </p>
             </div>
           </section>
+
+          {prep && (
+            <p className="capability-line" style={{ marginTop: 0 }}>
+              <Info size={12} aria-hidden="true" /> {prep.note} {(prep.originalBytes / 1024 / 1024).toFixed(1)} MB →{' '}
+              {(prep.bytes / 1024 / 1024).toFixed(2)} MB, so the check starts sooner.
+            </p>
+          )}
+
+          <ReasoningPanel result={result} />
 
           <div className="check-split">
             <section className="card card-pad reveal d1">

@@ -7,6 +7,8 @@ import { AlertTriangle, ArrowRight, Eye, EyeOff, Loader2, ShieldCheck } from 'lu
 import { authClient } from '@/lib/auth-client'
 import { DemoEntry } from '@/components/demo-entry'
 import { ThemeToggle } from '@/components/theme-toggle'
+import { ProviderButtons } from '@/components/provider-buttons'
+import type { ProviderId } from '@/lib/oauth'
 
 const POINTS = [
   'Both workflows — document screening and intent triage — on every plan',
@@ -17,10 +19,16 @@ const POINTS = [
 export function AuthForm({
   mode: initialMode,
   accountsEnabled,
+  providers,
   demoEnabled,
 }: {
   mode: 'sign-in' | 'sign-up'
   accountsEnabled: boolean
+  /**
+   * Providers whose credentials are present on this deployment. Empty means the
+   * page falls back to email only, with no dead buttons.
+   */
+  providers: Array<{ id: ProviderId; label: string }>
   demoEnabled: boolean
 }) {
   const router = useRouter()
@@ -32,6 +40,19 @@ export function AuthForm({
   const [showPassword, setShowPassword] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
+  const [accountMode, setAccountMode] = useState<'new' | 'existing'>(initialMode === 'sign-up' ? 'new' : 'existing')
+
+  /**
+   * Which flow the visitor is in. Choosing "I'm new" switches to the sign-up form
+   * and makes the social buttons create an account; choosing "I have an account"
+   * does the reverse. This is the prompt the brief asked for: a first-time visitor
+   * is asked, once, rather than being dropped into a login form that fails.
+   */
+  function chooseAccountMode(next: 'new' | 'existing') {
+    setAccountMode(next)
+    setMode(next === 'new' ? 'sign-up' : 'sign-in')
+    setError('')
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -61,7 +82,11 @@ export function AuthForm({
         setError(
           result.error.code === 'INVALID_EMAIL_OR_PASSWORD'
             ? 'Those credentials did not match. Check the details and try again.'
-            : result.error.message || 'Authentication failed. Try again.',
+            : result.error.code === 'DATABASE_UNREACHABLE'
+              ? 'The account database is unreachable, so sign-in is paused. An operator can run GET /api/doctor to see which setting is at fault.'
+              : result.error.code === 'AUTH_NOT_CONFIGURED'
+                ? 'Hosted accounts are not enabled on this deployment. Use the instant workspace below.'
+                : result.error.message || 'Authentication failed. Try again.',
         )
         return
       }
@@ -118,7 +143,7 @@ export function AuthForm({
           <p className="muted" style={{ fontSize: 13 }}>
             {mode === 'sign-in'
               ? 'Sign in to your workspace to continue reviewing.'
-              : 'Thirty days, two seats, full evidence chain. No card required.'}
+              : 'Thirty days, two seats, full evidence chain. No card required — create your workspace with a work email or a provider you already use.'}
           </p>
 
           {!accountsEnabled && (
@@ -127,6 +152,45 @@ export function AuthForm({
               Hosted accounts need a database and session secret. This deployment runs in demo mode — use the instant
               workspace below and everything still works.
             </p>
+          )}
+
+          {accountsEnabled && (
+            <div className="account-choice" role="group" aria-label="New or existing account">
+              <button
+                type="button"
+                className={`choice-card ${accountMode === 'new' ? 'active' : ''}`}
+                aria-pressed={accountMode === 'new'}
+                onClick={() => chooseAccountMode('new')}
+              >
+                <b>I&apos;m new here</b>
+                <span>Create a workspace — 30 days free, no card</span>
+              </button>
+              <button
+                type="button"
+                className={`choice-card ${accountMode === 'existing' ? 'active' : ''}`}
+                aria-pressed={accountMode === 'existing'}
+                onClick={() => chooseAccountMode('existing')}
+              >
+                <b>I have an account</b>
+                <span>Sign in to your workspace</span>
+              </button>
+            </div>
+          )}
+
+          <ProviderButtons
+            providers={providers}
+            intent={accountMode === 'new' ? 'sign-up' : 'sign-in'}
+            disabled={pending}
+            onStart={() => setError('')}
+            onError={setError}
+          />
+
+          {providers.length > 0 && (
+            <div className="row" style={{ gap: 10, margin: '14px 0 4px', color: 'var(--faint)', fontSize: 11 }}>
+              <hr style={{ flex: 1, border: 0, borderTop: '1px solid var(--line)' }} />
+              {accountMode === 'new' ? 'or sign up with a work email' : 'or sign in with a work email'}
+              <hr style={{ flex: 1, border: 0, borderTop: '1px solid var(--line)' }} />
+            </div>
           )}
 
           <form className="auth-form" onSubmit={submit}>

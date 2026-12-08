@@ -1,6 +1,7 @@
 import { betterAuth } from 'better-auth'
 import { runtimeConfig } from '@/lib/env'
 import { pool } from '@/lib/db'
+import { enabledProviders } from '@/lib/oauth'
 
 /**
  * Better Auth is only constructed when a database + secret are configured.
@@ -92,17 +93,36 @@ function buildAuth() {
         ipAddressHeaders: ['x-forwarded-for', 'x-real-ip'],
       },
     },
-    socialProviders:
-      process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
-        ? {
-            google: {
-              clientId: process.env.GOOGLE_CLIENT_ID,
-              clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-            },
-          }
-        : undefined,
-    user: { modelName: 'user' },
-    account: { modelName: 'account' },
+    /**
+     * Every provider whose credential pair is present (lib/oauth.ts). Built as a
+     * plain object because Better Auth instantiates one handler per key; a provider
+     * with a half-set credential is skipped rather than offered and then failing at
+     * the first redirect.
+     */
+    socialProviders: Object.fromEntries(
+      enabledProviders().map((provider) => [
+        provider.id,
+        {
+          clientId: (process.env[provider.clientIdEnv] ?? '').trim(),
+          clientSecret: (process.env[provider.clientSecretEnv] ?? '').trim(),
+        },
+      ]),
+    ),
+    account: {
+      modelName: 'account',
+      /**
+       * Link a new provider to an existing account when the email matches *and*
+       * the provider says the email is verified. Without this, someone who signed
+       * up with Google and later used GitHub would get a second, empty workspace.
+       * With it, a takeover would need control of a verified mailbox, not just a
+       * matching address.
+       */
+      accountLinking: {
+        enabled: true,
+        trustedProviders: ['google', 'microsoft', 'github', 'gitlab', 'linkedin', 'slack'],
+        requireVerifiedEmail: true,
+      },
+    },
     verification: { modelName: 'verification' },
   })
 }
