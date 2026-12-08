@@ -3540,6 +3540,15 @@ html {
   .nav-signin {
     display: none;
   }
+  /* The sheet sits under a sticky header: give it its own elevation so the page
+     behind it reads as inert, and let it scroll on a short landscape phone. */
+  .nav-sheet {
+    max-height: calc(100dvh - 64px);
+    overflow-y: auto;
+    box-shadow: 0 24px 60px rgb(0 0 0 / 0.28);
+    position: relative;
+    z-index: 60;
+  }
 }
 
 @media (min-width: 1041px) {

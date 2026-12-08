@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { Menu, ShieldCheck, X } from 'lucide-react'
@@ -20,6 +20,8 @@ export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
   const [scrolled, setScrolled] = useState(false)
   const [active, setActive] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement | null>(null)
+  const burgerRef = useRef<HTMLButtonElement | null>(null)
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8)
@@ -55,13 +57,28 @@ export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
     setMenuOpen(false)
   }, [pathname])
 
+  // Closing the sheet returns focus to the button; leaving it inside a removed
+  // subtree drops keyboard users back to the top of the page.
   useEffect(() => {
     if (!menuOpen) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuOpen(false)
+      if (event.key === 'Escape') {
+        setMenuOpen(false)
+        burgerRef.current?.focus()
+      }
+    }
+    const onPointer = (event: PointerEvent) => {
+      const target = event.target as Node | null
+      if (!target) return
+      if (menuRef.current?.contains(target) || burgerRef.current?.contains(target)) return
+      setMenuOpen(false)
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('pointerdown', onPointer)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('pointerdown', onPointer)
+    }
   }, [menuOpen])
 
   return (
@@ -110,7 +127,9 @@ export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
             </>
           )}
           <button
+            ref={burgerRef}
             type="button"
+            aria-controls="primary-menu-sheet"
             className="icon-btn nav-burger"
             aria-label={menuOpen ? 'Close menu' : 'Open menu'}
             aria-expanded={menuOpen}
@@ -122,7 +141,7 @@ export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
       </div>
 
       {menuOpen && (
-        <div className="nav-sheet">
+        <div className="nav-sheet" id="primary-menu-sheet" ref={menuRef}>
           {LINKS.map((link, index) => (
             <Link
               key={link.href}
