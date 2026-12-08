@@ -31,9 +31,11 @@ export async function GET() {
       ok: visionStatus() === 'ready',
       detail: visionStatus() === 'ready' ? 'Cloud Vision DOCUMENT_TEXT_DETECTION in the OCR chain' : 'no Vision key; on-node OCR only',
     },
-    googleOAuth: {
-      ok: config.googleOAuth,
-      detail: config.googleOAuth ? 'Google sign-in enabled' : 'email sign-in only (no OAuth client configured)',
+    socialSignIn: {
+      ok: config.socialSignIn,
+      detail: config.socialSignIn
+        ? `providers: ${config.socialProviders.join(', ')}`
+        : 'email sign-in only (no provider credentials configured)',
     },
     assistModel: {
       ok: ai === 'ready',

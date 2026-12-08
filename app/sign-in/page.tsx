@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
 import { AuthForm } from '@/components/auth-form'
+import { enabledProviders } from '@/lib/oauth'
 import { getSession } from '@/lib/session'
 import { runtimeConfig } from '@/lib/env'
 
@@ -18,7 +19,11 @@ export default async function SignInPage() {
     <AuthForm
       mode="sign-in"
       accountsEnabled={config.databaseConfigured && !config.sessionSecretEphemeral}
-      oauthEnabled={config.googleOAuth && config.databaseConfigured && !config.sessionSecretEphemeral}
+      providers={
+        config.databaseConfigured && !config.sessionSecretEphemeral
+          ? enabledProviders().map((provider) => ({ id: provider.id, label: provider.label }))
+          : []
+      }
       demoEnabled={config.allowDemoLogin}
     />
   )

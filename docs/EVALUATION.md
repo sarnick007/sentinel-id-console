@@ -6,10 +6,10 @@ Every claim below points at the file that backs it and the command that proves i
 ```bash
 npm ci
 npm run typecheck      # strict, no errors
-npm run test:unit      # 90 assertions, ~2s, no server, no credentials
+npm run test:unit      # 123 assertions, ~3s, no server, no credentials
 npm run build          # production build
 npm start &            # then:
-npm run test:e2e       # 103 assertions against the live server
+npm run test:e2e       # 116 assertions against the live server
 ```
 
 Nothing above needs an API key, a database, or a network egress to a model.
@@ -43,7 +43,7 @@ having run, in the API and in the UI.
 | --- | --- | --- |
 | **Gemini** (assist model) | `lib/ai.ts`, schema in `app/api/analyze/route.ts` | Structured output via a Zod schema, model fallback chain, failure classification (auth/quota/model/region/network/timeout), latency reported per request |
 | **Cloud Vision** | `lib/services/vision.ts` | `DOCUMENT_TEXT_DETECTION` in parallel with on-node OCR, Indian-language hints, better read wins, 12 tests covering every failure path |
-| **Google OAuth** | `lib/auth.ts`, `components/auth-form.tsx` | "Continue with Google", inline SVG mark (no third-party script, CSP unchanged), session verified server-side on every route |
+| **Google OAuth** | `lib/oauth.ts`, `lib/auth.ts`, `components/provider-buttons.tsx` | "Continue with Google" alongside eight other providers, each inline SVG mark (no third-party script, CSP unchanged), enabled only when its credentials exist; session verified server-side on every route. A provider with a verified email links to the same workspace on a second sign-in |
 
 Run the integration without credentials and the same commands still pass — that is
 the design constraint, not a fallback.
@@ -62,7 +62,8 @@ the design constraint, not a fallback.
 | Quota **before** paid work | `checkQuota()` runs before OCR/model; exhausted plan → **402** with a named limit and a next step, never a 500 |
 | Prompt-injection resistance | OCR text is declared untrusted in the prompt, the response is schema-validated, and fusion refuses GENUINE without a passing identifier check — `tests/model-contract.test.ts`, `tests/fusion.test.ts` |
 | Headers | CSP (no third-party origins), `nosniff`, HSTS, `frame-ancestors`, referrer policy, permissions policy — asserted in the live suite |
-| No secret in a log or a response | `aiDiagnostics()` exposes an enum-classified reason and `attempt-N` labels only; `/api/health` masks model ids unless `SENTINEL_MODEL_VERBOSE=true` |
+| No secret in a log or a response | `aiDiagnostics()` exposes an enum-classified reason and `attempt-N` labels only; `/api/health` masks model ids unless `SENTINEL_MODEL_VERBOSE=true`; `/api/doctor` reports variable *names* and statuses, never values — asserted in `tests/doctor.test.ts` and in the live suite |
+| Failures are explained, never blank | `/api/auth/*` translates driver codes (`ECONNREFUSED`, `28P01`, …) into `503 DATABASE_UNREACHABLE` with a hint, logs one structured line with no connection string, and rethrows anything unrecognised rather than mislabelling it — `tests/auth-errors.test.ts` |
 
 ---
 
@@ -86,11 +87,11 @@ the design constraint, not a fallback.
 
 | Suite | Count | Command | Server needed |
 | --- | --- | --- | --- |
-| Unit (Vitest) | 90 | `npm run test:unit` | no |
+| Unit (Vitest) | 123 | `npm run test:unit` | no |
 | Forensic parser conformance | 19 | `npm run test:forensics` | no |
-| End-to-end | 103 | `npm run test:e2e` | yes |
+| End-to-end | 116 | `npm run test:e2e` | yes |
 
-The unit tests are not decoration: writing them found and fixed four real defects
+The unit tests are not decoration: writing them found and fixed five real defects
 in this codebase.
 
 1. The **ICAO 9303 composite check digit** was computed without the optional-data
@@ -103,6 +104,10 @@ in this codebase.
    operator to change `SENTINEL_MODEL`.
 4. `verdictFromScore` was unreachable dead code that returned `MANUAL_REVIEW` for
    every input; it now has one tested meaning, and still cannot return GENUINE.
+5. **A configured deployment with an unreachable database returned a bare `500`
+   with an empty body**, so the commonest post-setup failure told the operator
+   nothing. The auth handler now distinguishes "not configured" from "database
+   unreachable" and answers `503` with a hint and a structured log line.
 
 ---
 
@@ -134,6 +139,8 @@ in this codebase.
 - `prefers-reduced-motion` disables every animation added by this feature set.
 - `tests/accessibility.test.ts` enforces the static-checkable subset, so a refactor
   cannot quietly strip an accessible name.
+- The sign-in choice is two `aria-pressed` cards, not colour-coded tabs, and every
+  provider button carries both a visible word mark and `aria-label="Sign in with X"`.
 
 ---
 

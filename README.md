@@ -116,7 +116,11 @@ regions or a self-hosted endpoint without the website becoming wrong.
 Set `SENTINEL_MODEL_VERBOSE=true` on an operator box to expose the resolved model
 chain in `/api/health`.
 
-Full setup, deployment, OAuth and troubleshooting: [`docs/NEXT-STEPS.md`](docs/NEXT-STEPS.md).
+Full setup and deployment: [`docs/NEXT-STEPS.md`](docs/NEXT-STEPS.md).
+Sign-in providers and the Vercel "Needs Attention" badges:
+[`docs/SIGN-IN-AND-ENV.md`](docs/SIGN-IN-AND-ENV.md) — the short version is
+`curl -s <your-domain>/api/doctor`, which reports per variable whether it is set,
+usable, and what breaks without it (never a value).
 
 ---
 
@@ -210,7 +214,7 @@ that this deployment cannot run.
 | --- | --- | --- | --- |
 | **Gemini (assist model)** | Visual review of the document, structured JSON output via a schema; transcription fallback when local OCR is weak | `GOOGLE_GENERATIVE_AI_API_KEY` | Deterministic + forensic pipeline only; every result says so |
 | **Cloud Vision OCR** | `DOCUMENT_TEXT_DETECTION` in parallel with on-node OCR; the better read wins, with Indian-language hints | `GOOGLE_VISION_API_KEY` | On-node Tesseract only |
-| **Google OAuth** | "Continue with Google" on sign-in/up, session verified server-side on every API route | `GOOGLE_CLIENT_ID` + `SECRET` (+ Postgres) | Email sign-in, or the one-click demo workspace |
+| **Social sign-in** | Google, Microsoft, GitHub, Apple, LinkedIn, GitLab, Slack, Discord or Facebook — any provider whose credentials are present. One question up front ("I'm new here" / "I have an account"), and a verified email links a second provider to the same workspace | `<PROVIDER>_CLIENT_ID` + `_CLIENT_SECRET` (+ Postgres) | Email sign-in, or the one-click demo workspace |
 
 Everything is designed to be **removable**: with no Google credential at all the
 product still screens documents and triages intent, and the interface states what

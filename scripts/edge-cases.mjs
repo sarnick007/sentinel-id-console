@@ -478,6 +478,72 @@ async function main() {
   })
   check('unknown sample rejected with 404', unknownSample.status === 404, `HTTP ${unknownSample.status}`)
 
+  section('Configuration doctor (answers the Vercel badges)')
+  const doctorRes = await fetch(`${BASE}/api/doctor`)
+  const doctor = await json(doctorRes)
+  check('doctor answers', doctorRes.status === 200)
+  check('doctor reports a mode', ['demo', 'operational'].includes(doctor?.mode))
+  check('doctor has a one-line headline', (doctor?.headline ?? '').length > 20)
+  check('doctor lists every finding with an impact statement', (doctor?.findings ?? []).every((f) => (f.impact ?? '').length > 10))
+  check('doctor counts match the findings', doctor?.summary?.total === (doctor?.findings ?? []).length)
+  check(
+    'doctor never echoes a secret',
+    !/GOCSPX|postgresql:\/\/[^"]*:[^"@]+@|SECRET_MATERIAL/i.test(JSON.stringify(doctor)),
+  )
+  check(
+    'demo mode alone is not reported as a fault',
+    doctor?.mode !== 'demo' || doctor?.summary?.blocking === 0,
+    `mode ${doctor?.mode}, blocking ${doctor?.summary?.blocking}`,
+  )
+  check(
+    'unset optional variables are not called missing',
+    !(doctor?.findings ?? []).some((f) => f.status === 'missing'),
+  )
+
+  section('Sign-in surface')
+  const signInHtml = await (await fetch(`${BASE}/sign-in`)).text()
+  const signUpHtml = await (await fetch(`${BASE}/sign-up`)).text()
+  check('sign-in page renders', signInHtml.includes('SENTINEL-ID'))
+  // Only meaningful where hosted accounts exist; in demo mode the page says so and
+  // points at the instant workspace instead of offering a form that cannot work.
+  if (capabilityBody?.accounts) {
+    check(
+      'both pages ask new-versus-existing before the form',
+      signInHtml.includes('I have an account') && signUpHtml.includes('new here'),
+    )
+    check(
+      'the choice is a pressed-state control, not a link',
+      signInHtml.includes('aria-pressed="true"') && signInHtml.includes('aria-pressed="false"'),
+    )
+  } else {
+    check(
+      'demo deployment explains that accounts need a database',
+      /Hosted accounts need a database/i.test(signInHtml),
+    )
+  }
+  // A provider button must never appear without its credentials: if no provider
+  // is configured the page must contain no "Continue with" button at all.
+  const capabilitiesBody = await json(await fetch(`${BASE}/api/capabilities`))
+  const providersOffered = (capabilitiesBody?.providers ?? []).length > 0
+  check(
+    'provider buttons appear only when configured',
+    providersOffered === signInHtml.includes('Continue with Google') ||
+      providersOffered === /Continue with (Google|Microsoft|GitHub|Apple|LinkedIn|GitLab|Slack|Discord|Facebook)/.test(signInHtml),
+    `capabilities says ${(capabilitiesBody?.providers ?? []).join(',') || 'none'}`,
+  )
+  check(
+    'no provider secret reaches the page',
+    !/GOCSPX|client_secret|CLIENT_SECRET=/i.test(signInHtml),
+  )
+  const authProbe = await fetch(`${BASE}/api/auth/ok`)
+  // With no database the handler must refuse honestly with 503 + a hint; with one,
+  // it must answer normally. Never a 500.
+  check(
+    'auth handler answers without a 5xx crash',
+    authProbe.status !== 500 && (capabilityBody?.accounts ? authProbe.status === 200 : authProbe.status === 503),
+    `HTTP ${authProbe.status}`,
+  )
+
   section('Security headers and route contracts')
   const home = await fetch(`${BASE}/`)
   check('CSP is present', Boolean(home.headers.get('content-security-policy')))

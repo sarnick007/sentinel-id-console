@@ -7,6 +7,8 @@ import { AlertTriangle, ArrowRight, Eye, EyeOff, Loader2, ShieldCheck } from 'lu
 import { authClient } from '@/lib/auth-client'
 import { DemoEntry } from '@/components/demo-entry'
 import { ThemeToggle } from '@/components/theme-toggle'
+import { ProviderButtons } from '@/components/provider-buttons'
+import type { ProviderId } from '@/lib/oauth'
 
 const POINTS = [
   'Both workflows — document screening and intent triage — on every plan',
@@ -17,13 +19,16 @@ const POINTS = [
 export function AuthForm({
   mode: initialMode,
   accountsEnabled,
-  oauthEnabled,
+  providers,
   demoEnabled,
 }: {
   mode: 'sign-in' | 'sign-up'
   accountsEnabled: boolean
-  /** Google OAuth is only offered when the deployment has a database and client credentials. */
-  oauthEnabled: boolean
+  /**
+   * Providers whose credentials are present on this deployment. Empty means the
+   * page falls back to email only, with no dead buttons.
+   */
+  providers: Array<{ id: ProviderId; label: string }>
   demoEnabled: boolean
 }) {
   const router = useRouter()
@@ -34,23 +39,19 @@ export function AuthForm({
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [pending, setPending] = useState(false)
-  const [oauthPending, setOauthPending] = useState(false)
   const [error, setError] = useState('')
+  const [accountMode, setAccountMode] = useState<'new' | 'existing'>(initialMode === 'sign-up' ? 'new' : 'existing')
 
   /**
-   * Google OAuth. The redirect is issued by the auth server; the session cookie it
-   * sets is then verified server-side on every API route (lib/session.ts), so this
-   * button never becomes a trust path of its own.
+   * Which flow the visitor is in. Choosing "I'm new" switches to the sign-up form
+   * and makes the social buttons create an account; choosing "I have an account"
+   * does the reverse. This is the prompt the brief asked for: a first-time visitor
+   * is asked, once, rather than being dropped into a login form that fails.
    */
-  async function signInWithGoogle() {
+  function chooseAccountMode(next: 'new' | 'existing') {
+    setAccountMode(next)
+    setMode(next === 'new' ? 'sign-up' : 'sign-in')
     setError('')
-    setOauthPending(true)
-    try {
-      await authClient.signIn.social({ provider: 'google', callbackURL: '/console' })
-    } catch {
-      setError('Google sign-in could not be started. Use your work email instead.')
-      setOauthPending(false)
-    }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -81,7 +82,11 @@ export function AuthForm({
         setError(
           result.error.code === 'INVALID_EMAIL_OR_PASSWORD'
             ? 'Those credentials did not match. Check the details and try again.'
-            : result.error.message || 'Authentication failed. Try again.',
+            : result.error.code === 'DATABASE_UNREACHABLE'
+              ? 'The account database is unreachable, so sign-in is paused. An operator can run GET /api/doctor to see which setting is at fault.'
+              : result.error.code === 'AUTH_NOT_CONFIGURED'
+                ? 'Hosted accounts are not enabled on this deployment. Use the instant workspace below.'
+                : result.error.message || 'Authentication failed. Try again.',
         )
         return
       }
@@ -138,7 +143,7 @@ export function AuthForm({
           <p className="muted" style={{ fontSize: 13 }}>
             {mode === 'sign-in'
               ? 'Sign in to your workspace to continue reviewing.'
-              : 'Thirty days, two seats, full evidence chain. No card required.'}
+              : 'Thirty days, two seats, full evidence chain. No card required — create your workspace with a work email or a provider you already use.'}
           </p>
 
           {!accountsEnabled && (
@@ -149,24 +154,43 @@ export function AuthForm({
             </p>
           )}
 
-          {oauthEnabled && (
-            <>
+          {accountsEnabled && (
+            <div className="account-choice" role="group" aria-label="New or existing account">
               <button
                 type="button"
-                className="btn ghost block oauth-google"
-                onClick={() => void signInWithGoogle()}
-                disabled={oauthPending || pending}
-                aria-label="Continue with Google"
+                className={`choice-card ${accountMode === 'new' ? 'active' : ''}`}
+                aria-pressed={accountMode === 'new'}
+                onClick={() => chooseAccountMode('new')}
               >
-                {oauthPending ? <Loader2 size={15} className="spin" aria-hidden="true" /> : <GoogleMark />}
-                {oauthPending ? 'Opening Google…' : 'Continue with Google'}
+                <b>I&apos;m new here</b>
+                <span>Create a workspace — 30 days free, no card</span>
               </button>
-              <div className="row" style={{ gap: 10, margin: '14px 0 4px', color: 'var(--faint)', fontSize: 11 }}>
-                <hr style={{ flex: 1, border: 0, borderTop: '1px solid var(--line)' }} />
-                or use a work email
-                <hr style={{ flex: 1, border: 0, borderTop: '1px solid var(--line)' }} />
-              </div>
-            </>
+              <button
+                type="button"
+                className={`choice-card ${accountMode === 'existing' ? 'active' : ''}`}
+                aria-pressed={accountMode === 'existing'}
+                onClick={() => chooseAccountMode('existing')}
+              >
+                <b>I have an account</b>
+                <span>Sign in to your workspace</span>
+              </button>
+            </div>
+          )}
+
+          <ProviderButtons
+            providers={providers}
+            intent={accountMode === 'new' ? 'sign-up' : 'sign-in'}
+            disabled={pending}
+            onStart={() => setError('')}
+            onError={setError}
+          />
+
+          {providers.length > 0 && (
+            <div className="row" style={{ gap: 10, margin: '14px 0 4px', color: 'var(--faint)', fontSize: 11 }}>
+              <hr style={{ flex: 1, border: 0, borderTop: '1px solid var(--line)' }} />
+              {accountMode === 'new' ? 'or sign up with a work email' : 'or sign in with a work email'}
+              <hr style={{ flex: 1, border: 0, borderTop: '1px solid var(--line)' }} />
+            </div>
           )}
 
           <form className="auth-form" onSubmit={submit}>
@@ -285,29 +309,5 @@ export function AuthForm({
         </div>
       </section>
     </main>
-  )
-}
-
-/** Inline Google mark — no external asset, so the strict CSP is unchanged. */
-function GoogleMark() {
-  return (
-    <svg width="15" height="15" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
-      <path
-        fill="#EA4335"
-        d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-      />
-      <path
-        fill="#4285F4"
-        d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-      />
-      <path
-        fill="#FBBC05"
-        d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
-      />
-      <path
-        fill="#34A853"
-        d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-      />
-    </svg>
   )
 }

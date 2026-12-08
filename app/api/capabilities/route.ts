@@ -21,7 +21,8 @@ export async function GET() {
     fileForensics: true,
     visionOcr: visionStatus() === 'ready',
     assistModel: aiStatus() === 'ready',
-    googleSignIn: config.googleOAuth,
+    socialSignIn: config.socialSignIn,
+    providers: config.socialProviders,
     accounts: config.databaseConfigured && !config.sessionSecretEphemeral,
     mode: config.mode,
     /** A single sentence a UI can render without further logic. */
