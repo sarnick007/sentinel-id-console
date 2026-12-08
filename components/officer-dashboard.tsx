@@ -1,189 +1,1099 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
-import { Activity, ArrowRight, BadgeCheck, BarChart3, ClipboardList, FileCheck2, History, LockKeyhole, LogOut, Menu, Moon, ScanLine, Settings, ShieldCheck, Sun, UploadCloud, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
+import {
+  Activity,
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  ClipboardList,
+  Cpu,
+  FileText,
+  History,
+  Loader2,
+  LogOut,
+  Menu,
+  RefreshCw,
+  Route,
+  ScanLine,
+  Settings,
+  ShieldCheck,
+  ShieldQuestion,
+  UploadCloud,
+  X,
+  XCircle,
+} from 'lucide-react'
 import { authClient } from '@/lib/auth-client'
+import { TriageConsole } from '@/components/triage-console'
+import { ThemeToggle } from '@/components/theme-toggle'
+import type {
+  AuditRecord,
+  CaseRecord,
+  DeploymentInfo,
+  DocumentType,
+  ScreeningResult,
+  SessionInfo,
+} from '@/lib/types'
 
-type User = { name?: string | null; email: string }
-type View = 'new' | 'queue' | 'history' | 'analytics' | 'settings'
-type DocumentType = 'passport' | 'aadhaar' | 'driving-license' | 'voter-id' | 'pan-card' | 'national-id' | 'residence-permit' | 'other'
+const MAX_UPLOAD = 10 * 1024 * 1024
+const ALLOWED = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf'])
 
-type DocumentProfile = { label: string; shortLabel: string; helper: string; signals: string[] }
+type View = 'screen' | 'triage' | 'queue' | 'audit' | 'settings'
 
-const documentProfiles: Record<DocumentType, DocumentProfile> = {
-  passport: { label: 'Passport', shortLabel: 'PASSPORT', helper: 'MRZ, portrait, laminate, and biographic page checks.', signals: ['MRZ integrity', 'Portrait and VIZ consistency', 'Laminate and print artifacts'] },
-  aadhaar: { label: 'Aadhaar card', shortLabel: 'AADHAAR / UIDAI', helper: 'UIDAI-style QR, typography, portrait, and card-layout checks.', signals: ['UIDAI QR reconciliation', 'Typography and layout consistency', 'Portrait and VIZ consistency'] },
-  'driving-license': { label: 'Driving licence', shortLabel: 'DRIVING LICENCE', helper: 'Licence number, photo, expiry, and security-pattern checks.', signals: ['Licence number structure', 'Expiry and issue-date consistency', 'Security pattern anomalies'] },
-  'voter-id': { label: 'Voter ID card', shortLabel: 'EPIC / VOTER ID', helper: 'EPIC number, Election Commission issuer, portrait, and card-layout checks.', signals: ['EPIC number structure', 'Election Commission and state consistency', 'Portrait and layout anomalies'] },
-  'pan-card': { label: 'PAN card', shortLabel: 'PAN CARD', helper: 'PAN format, name/date alignment, portrait, and print checks.', signals: ['PAN format integrity', 'Name and date consistency', 'Print and tamper artifacts'] },
-  'national-id': { label: 'National ID', shortLabel: 'NATIONAL ID', helper: 'Identity number, portrait, issuer, and machine-readable checks.', signals: ['Identity number structure', 'Issuer consistency', 'Machine-readable fields'] },
-  'residence-permit': { label: 'Residence permit', shortLabel: 'RESIDENCE PERMIT', helper: 'Permit number, dates, portrait, and document-security checks.', signals: ['Permit number structure', 'Validity date consistency', 'Security feature anomalies'] },
-  other: { label: 'Other government ID', shortLabel: 'OTHER ID', helper: 'Generic image and document-forensics screening for unsupported formats.', signals: ['Visual consistency', 'Text and field alignment', 'Tamper signal scan'] },
+type DocumentMeta = { label: string; short: string; helper: string; signals: string[] }
+
+const DOCUMENTS: Record<DocumentType, DocumentMeta> = {
+  passport: {
+    label: 'Passport',
+    short: 'PASSPORT',
+    helper: 'MRZ check digits, biographic page consistency, portrait and print artefacts.',
+    signals: ['ICAO 9303 MRZ check digits', 'VIZ vs. MRZ reconciliation', 'Portrait and laminate anomalies'],
+  },
+  aadhaar: {
+    label: 'Aadhaar card',
+    short: 'AADHAAR / UIDAI',
+    helper: 'UIDAI issuer context, 12-digit Verhoeff checksum, secure-QR reconciliation.',
+    signals: ['Verhoeff checksum', 'Secure QR vs. visible fields', 'Typography and layout consistency'],
+  },
+  'driving-license': {
+    label: 'Driving licence',
+    short: 'DRIVING LICENCE',
+    helper: 'Licence number, RTO issuer, validity chronology, security pattern.',
+    signals: ['Licence number structure', 'Issue / expiry chronology', 'Security pattern anomalies'],
+  },
+  'voter-id': {
+    label: 'Voter ID card',
+    short: 'EPIC / VOTER ID',
+    helper: 'EPIC identifier, Election Commission issuer, portrait and layout.',
+    signals: ['EPIC identifier structure', 'ECI issuer evidence', 'Portrait and layout anomalies'],
+  },
+  'pan-card': {
+    label: 'PAN card',
+    short: 'PAN CARD',
+    helper: 'PAN format integrity, name/date alignment, print-layer artefacts.',
+    signals: ['PAN format AAAAA9999A', 'Name and date consistency', 'Print and tamper artefacts'],
+  },
+  'national-id': {
+    label: 'National ID',
+    short: 'NATIONAL ID',
+    helper: 'Identity number, issuer, portrait, and machine-readable evidence.',
+    signals: ['Identity number structure', 'Issuer consistency', 'Machine-readable fields'],
+  },
+  'residence-permit': {
+    label: 'Residence permit',
+    short: 'RESIDENCE PERMIT',
+    helper: 'Permit number, validity chronology, portrait and security features.',
+    signals: ['Permit number structure', 'Validity date consistency', 'Security feature anomalies'],
+  },
+  other: {
+    label: 'Other government ID',
+    short: 'OTHER ID',
+    helper: 'Generic forensics for unsupported formats; never scored as genuine.',
+    signals: ['Visual consistency', 'Field alignment', 'Tamper signal scan'],
+  },
 }
 
-const navItems: { id: View; label: string; icon: typeof ScanLine; badge?: string }[] = [
-  { id: 'new', label: 'New screening', icon: ScanLine },
-  { id: 'queue', label: 'Case queue', icon: ClipboardList, badge: '07' },
-  { id: 'history', label: 'Audit history', icon: History },
-  { id: 'analytics', label: 'Analytics', icon: BarChart3 },
-  { id: 'settings', label: 'System settings', icon: Settings },
+/** Synthetic, clearly-labelled demo captures so reviewers can try the engine instantly. */
+const SAMPLES: Array<{ label: string; path: string; documentType: DocumentType; note: string }> = [
+  {
+    label: 'Specimen passport',
+    path: '/samples/demo-passport.jpg',
+    documentType: 'passport',
+    note: 'Valid ICAO 9303 MRZ with matching printed dates',
+  },
+  {
+    label: 'Specimen PAN card',
+    path: '/samples/demo-pan.jpg',
+    documentType: 'pan-card',
+    note: 'Correct PAN structure, no issuer QR',
+  },
+  {
+    label: 'Messy medical papers',
+    path: '/samples/demo-medical.jpg',
+    documentType: 'other',
+    note: 'Discharge summary with conflicting creatinine values',
+  },
 ]
 
-export function OfficerDashboard({ user }: { user: User }) {
-  const inputRef = useRef<HTMLInputElement>(null)
-  const [file, setFile] = useState<File | null>(null)
+const NAV: Array<{ id: View; label: string; icon: typeof ScanLine }> = [
+  { id: 'screen', label: 'Screen document', icon: ScanLine },
+  { id: 'triage', label: 'Intent triage', icon: Route },
+  { id: 'queue', label: 'Case queue', icon: ClipboardList },
+  { id: 'audit', label: 'Audit trail', icon: History },
+  { id: 'settings', label: 'Settings', icon: Settings },
+]
+
+function signatureMatches(header: Uint8Array, type: string): boolean {
+  if (type === 'image/jpeg') return header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff
+  if (type === 'image/png') return header[0] === 0x89 && header[1] === 0x50 && header[2] === 0x4e && header[3] === 0x47
+  if (type === 'image/webp') {
+    return (
+      header[0] === 0x52 &&
+      header[1] === 0x49 &&
+      header[2] === 0x46 &&
+      header[3] === 0x46 &&
+      header[8] === 0x57 &&
+      header[9] === 0x45 &&
+      header[10] === 0x42 &&
+      header[11] === 0x50
+    )
+  }
+  if (type === 'application/pdf') return new TextDecoder().decode(header.slice(0, 5)) === '%PDF-'
+  return false
+}
+
+function ratio(a: number, b: number) {
+  if (!b) return 0
+  return Math.round((a / b) * 100)
+}
+
+export function OfficerDashboard({ user, deployment }: { user: SessionInfo; deployment: DeploymentInfo }) {
+  const [view, setView] = useState<View>('screen')
+  const [railOpen, setRailOpen] = useState(false)
+
   const [documentType, setDocumentType] = useState<DocumentType>('passport')
-  const [analyzing, setAnalyzing] = useState(false)
-  const [result, setResult] = useState<{ confidence: number; riskScore?: number; riskLevel?: 'LOW' | 'REVIEW' | 'HIGH'; riskReasons?: string[]; verdict: 'GENUINE' | 'LIKELY_FAKE' | 'MANUAL_REVIEW'; summary: string; documentHash?: string; ocrFields: { field: string; value: string; status: string }[]; aiFindings: string[]; failedChecks: string[]; rulesApplied: string[]; provider: string; model: string; profile: DocumentProfile } | null>(null)
-  const [activeView, setActiveView] = useState<View>('new')
-  const [mobileNav, setMobileNav] = useState(false)
+  const [file, setFile] = useState<File | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const [screening, setScreening] = useState(false)
+  const [result, setResult] = useState<ScreeningResult | null>(null)
   const [notice, setNotice] = useState('')
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark')
-  const [cases, setCases] = useState<Array<{ id: string; fileName: string; fileType: string; status: string; score: number | null; verdict: string | null; createdAt: string }>>([])
-  const [auditEvents, setAuditEvents] = useState<Array<{ id: string; action: string; detail: string; createdAt: string }>>([])
-  const [uploadSource, setUploadSource] = useState<'device' | 'drive'>('device')
-  const [driveFiles, setDriveFiles] = useState<Array<{ id: string; name: string; mimeType: string; size?: string }>>([])
-  const [driveLoading, setDriveLoading] = useState(false)
-  const [liveMetrics, setLiveMetrics] = useState({ analysesToday: 0, medianLatency: 0, nodeHealth: 'Operational' })
-  const analysisLatencies = useRef<number[]>([])
+  const [noticeTone, setNoticeTone] = useState<'warn' | 'error'>('warn')
 
-  useEffect(() => {
-    let cancelled = false
-    async function refreshMetrics() {
-      try {
-        const response = await fetch('/api/cases', { cache: 'no-store' })
-        if (!response.ok) throw new Error('metrics unavailable')
-        const rows = await response.json() as Array<{ createdAt: string }>
-        if (!cancelled) setLiveMetrics((current) => ({ ...current, analysesToday: rows.filter((row) => new Date(row.createdAt).toDateString() === new Date().toDateString()).length }))
-      } catch { if (!cancelled) setLiveMetrics((current) => ({ ...current, nodeHealth: 'Degraded' })) }
+  const [cases, setCases] = useState<CaseRecord[]>([])
+  const [audit, setAudit] = useState<AuditRecord[]>([])
+  const [integrity, setIntegrity] = useState<{ valid: boolean; entries: number; head: string } | null>(null)
+  const [loading, setLoading] = useState<'cases' | 'audit' | null>(null)
+  const [latencies, setLatencies] = useState<number[]>([])
+  const [samplesOpen, setSamplesOpen] = useState(false)
+  const [demoLogin, setDemoLogin] = useState(deployment.demoLoginEnabled)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const liveRef = useRef<HTMLParagraphElement>(null)
+
+  const aiReady = deployment.aiConfigured
+
+  function announce(message: string, tone: 'warn' | 'error' = 'warn') {
+    setNotice(message)
+    setNoticeTone(tone)
+  }
+
+  const pickFile = useCallback(async (next: File | null) => {
+    setNotice('')
+    if (!next) return
+    if (next.size === 0 || next.size > MAX_UPLOAD) {
+      announce('File must be between 1 byte and 10 MB.', 'error')
+      return
     }
-    void refreshMetrics()
-    const interval = window.setInterval(refreshMetrics, 10_000)
-    return () => { cancelled = true; window.clearInterval(interval) }
+    if (!ALLOWED.has(next.type)) {
+      announce('Only JPEG, PNG, WebP or PDF files are accepted.', 'error')
+      return
+    }
+    const header = new Uint8Array(await next.slice(0, 16).arrayBuffer())
+    if (!signatureMatches(header, next.type)) {
+      announce('The file signature does not match a supported document format.', 'error')
+      return
+    }
+    setFile(next)
+    setResult(null)
+  }, [])
+
+  const loadCases = useCallback(async () => {
+    setLoading('cases')
+    try {
+      const response = await fetch('/api/cases', { cache: 'no-store' })
+      const data = await response.json().catch(() => null)
+      if (!response.ok) throw new Error(data?.error ?? 'Unable to load the case queue.')
+      setCases(Array.isArray(data?.cases) ? data.cases : [])
+    } catch (error) {
+      announce(error instanceof Error ? error.message : 'Unable to load the case queue.', 'error')
+    } finally {
+      setLoading(null)
+    }
+  }, [])
+
+  const loadAudit = useCallback(async () => {
+    setLoading('audit')
+    try {
+      const response = await fetch('/api/audit', { cache: 'no-store' })
+      const data = await response.json().catch(() => null)
+      if (!response.ok) throw new Error(data?.error ?? 'Unable to load the audit trail.')
+      setAudit(Array.isArray(data?.events) ? data.events : [])
+      setIntegrity(data?.integrity ?? null)
+    } catch (error) {
+      announce(error instanceof Error ? error.message : 'Unable to load the audit trail.', 'error')
+    } finally {
+      setLoading(null)
+    }
   }, [])
 
   useEffect(() => {
-    const savedTheme = document.cookie.match(/(?:^|; )sentinel-theme=(light|dark)/)?.[1]
-    const nextTheme = savedTheme === 'light' ? 'light' : 'dark'
-    setTheme(nextTheme)
-    document.documentElement.dataset.theme = nextTheme
-  }, [])
+    if (view === 'queue') void loadCases()
+    if (view === 'audit') void loadAudit()
+    if (view === 'settings') void loadCases()
+  }, [view, loadCases, loadAudit])
 
-  function toggleTheme() {
-    const nextTheme = theme === 'dark' ? 'light' : 'dark'
-    setTheme(nextTheme)
-    document.documentElement.dataset.theme = nextTheme
-    document.cookie = `sentinel-theme=${nextTheme}; Max-Age=31536000; Path=/; SameSite=Lax`
+  useEffect(() => {
+    if (!railOpen) return
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') setRailOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [railOpen])
+
+  async function loadSample(sample: (typeof SAMPLES)[number]) {
+    setNotice('')
+    setSamplesOpen(false)
+    try {
+      const response = await fetch(sample.path, { cache: 'no-store' })
+      if (!response.ok) throw new Error('Sample file could not be loaded.')
+      const blob = await response.blob()
+      const name = sample.path.split('/').pop() ?? 'sample.jpg'
+      const next = new File([blob], name, { type: 'image/jpeg' })
+      setDocumentType(sample.documentType)
+      setFile(next)
+      setResult(null)
+      announce(`Loaded "${sample.label}" and set the document type. Run screening to see the evidence chain.`)
+    } catch (error) {
+      announce(error instanceof Error ? error.message : 'Sample file could not be loaded.', 'error')
+    }
   }
 
-  async function selectFile(nextFile: File | null) {
-    if (!nextFile) return
-    if (nextFile.size === 0 || nextFile.size > 10 * 1024 * 1024) { setNotice('File must be between 1 byte and 10 MB.'); return }
-    const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf'])
-    if (!allowedTypes.has(nextFile.type)) { setNotice('Only JPEG, PNG, WEBP, or PDF files are accepted.'); return }
-    const header = new Uint8Array(await nextFile.slice(0, 12).arrayBuffer())
-    const isJpeg = header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff
-    const isPng = header[0] === 0x89 && header[1] === 0x50 && header[2] === 0x4e && header[3] === 0x47
-    const isWebp = header[0] === 0x52 && header[1] === 0x49 && header[2] === 0x46 && header[3] === 0x46 && header[8] === 0x57 && header[9] === 0x45 && header[10] === 0x42 && header[11] === 0x50
-    const signature = new TextDecoder().decode(header.slice(0, 5))
-    const isPdf = signature === '%PDF-'
-    if (!isJpeg && !isPng && !isWebp && !isPdf) { setNotice('The file signature does not match a supported document.'); return }
-    const safeName = nextFile.name.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 160) || 'document'
-    setFile(new File([nextFile], safeName, { type: nextFile.type })); setResult(null); setNotice('')
-  }
-
-  async function analyze() {
-    if (!file) { setNotice(`Choose a ${documentProfiles[documentType].label} file first.`); return }
-    const name = file.name.toLowerCase()
-    const filenameHints: Record<DocumentType, string[]> = { passport: ['passport', 'mrz'], aadhaar: ['aadhaar', 'aadhar', 'uidai'], 'driving-license': ['driving', 'license', 'licence'], 'voter-id': ['voter', 'epic'], 'pan-card': ['pan'], 'national-id': ['national'], 'residence-permit': ['residence', 'permit'], other: [] }
-    const filenameSuggestsAnotherType = Object.entries(filenameHints).some(([type, hints]) => type !== documentType && hints.some((hint) => name.includes(hint)))
-    if (filenameSuggestsAnotherType) { setNotice(`The filename appears to describe a different document type than ${documentProfiles[documentType].label}. Select the matching type before analysis.`); return }
-    setAnalyzing(true); setResult(null); setNotice('')
-    const startedAt = performance.now()
-    let timeout: number | undefined
+  async function runScreening() {
+    if (!file) {
+      announce(`Choose a ${DOCUMENTS[documentType].label} file first.`)
+      return
+    }
+    setScreening(true)
+    setResult(null)
+    setNotice('')
+    const started = performance.now()
     try {
       const body = new FormData()
       body.append('file', file)
       body.append('documentType', documentType)
       const controller = new AbortController()
-      timeout = window.setTimeout(() => controller.abort(), 45_000)
+      const timer = window.setTimeout(() => controller.abort(), 95_000)
       const response = await fetch('/api/analyze', { method: 'POST', body, signal: controller.signal })
-      const raw = await response.text()
-      let data: Record<string, unknown>
-      try { data = JSON.parse(raw) } catch { throw new Error(`Analysis service returned an invalid response (${response.status}). The server may have timed out; local evidence could not be returned.`) }
-      if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error : 'Analysis failed safely. Retry the upload.')
-      if (typeof data.confidence !== 'number' || data.confidence < 0 || data.confidence > 100) throw new Error('Analysis returned an invalid confidence score. Refer this document for manual inspection.')
-      setResult({ ...data, profile: documentProfiles[documentType] } as typeof result & { profile: DocumentProfile })
-      if (data.confidence > 0) void fetch('/api/cases', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fileName: file.name, fileType: file.type, score: data.confidence, verdict: data.verdict }) })
-    } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError' && file) {
-        setResult({ confidence: 28, verdict: 'MANUAL_REVIEW', summary: 'Analysis timed out before document-specific evidence could be evaluated. The displayed score reflects upload quality only; retry or refer it for manual inspection.', documentHash: undefined, ocrFields: [{ field: 'Upload integrity', value: `${file.type} · ${Math.round(file.size / 1024)} KB`, status: 'present' }], aiFindings: ['OCR/AI analysis did not complete within the response budget.'], failedChecks: ['Document-specific authenticity evidence was not evaluated.'], rulesApplied: [], provider: 'client timeout gate', model: 'strict-document-gate-v3', profile: documentProfiles[documentType] })
-        setNotice('Analysis timed out before authenticity checks completed. A quality-only review score is shown; retry for full analysis.')
-      } else {
-        setNotice(error instanceof Error ? error.message : 'Analysis unavailable. Refer this document to secondary inspection.')
+      window.clearTimeout(timer)
+      const data = await response.json().catch(() => null)
+      if (!response.ok || !data || typeof data.confidence !== 'number') {
+        throw new Error(data?.error ?? `Screening failed (HTTP ${response.status}).`)
       }
+      setResult(data as ScreeningResult)
+      setLatencies((current) => [...current.slice(-19), Math.round(performance.now() - started)])
+
+      // Await the case write so a failure is visible instead of silent.
+      try {
+        const caseResponse = await fetch('/api/cases', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fileName: file.name.slice(0, 120),
+            fileType: file.type,
+            documentType,
+            status: 'REVIEW',
+            score: Math.round(data.confidence),
+            verdict: data.verdict,
+            documentHash: data.documentHashFull,
+          }),
+        })
+        if (!caseResponse.ok) {
+          const caseError = await caseResponse.json().catch(() => null)
+          announce(
+            `Screening finished, but the case could not be added to the queue: ${caseError?.error ?? `HTTP ${caseResponse.status}`}`,
+          )
+        }
+      } catch {
+        announce('Screening finished, but the case could not be saved to the queue. The result above is still valid.')
+      }
+    } catch (error) {
+      announce(
+        error instanceof DOMException && error.name === 'AbortError'
+          ? 'Screening timed out. Refer the document for manual inspection or retry.'
+          : error instanceof Error
+            ? error.message
+            : 'Screening could not be completed.',
+        'error',
+      )
     } finally {
-      if (timeout !== undefined) window.clearTimeout(timeout)
-      const latency = performance.now() - startedAt
-      analysisLatencies.current = [...analysisLatencies.current.slice(-8), latency].sort((a, b) => a - b)
-      const values = analysisLatencies.current
-      const median = values.length ? values[Math.floor(values.length / 2)] / 1000 : 0
-      setLiveMetrics((current) => ({ ...current, medianLatency: median }))
-      setAnalyzing(false)
+      setScreening(false)
     }
   }
 
-  async function openDrivePicker() {
-    setDriveLoading(true); setNotice('Loading your Google Drive files…')
+  async function updateCase(id: string, status: CaseRecord['status']) {
+    setNotice('')
     try {
-      const response = await fetch('/api/drive', { cache: 'no-store' })
-      const data = await response.json()
-      if (response.status === 401 && data.authorizationUrl) { window.open(data.authorizationUrl, '_blank', 'noopener,noreferrer'); setNotice('Authorize Google Drive in the new tab, then return and click the button again.'); return }
-      if (!response.ok) throw new Error(data.error || `Google Drive is unavailable (HTTP ${response.status}).`)
-      setDriveFiles(data.files || []); setNotice(data.files?.length ? 'Choose a document from Google Drive.' : 'No supported image or PDF files were found in Google Drive.')
-    } catch (error) { setNotice(error instanceof Error ? error.message : 'Google Drive is unavailable.') } finally { setDriveLoading(false) }
-  }
-  async function selectDriveFile(id: string, name: string, mimeType: string) {
-    setDriveLoading(true); setNotice('Downloading the selected Drive file securely…')
-    try {
-      const response = await fetch(`/api/drive/${encodeURIComponent(id)}`)
-      if (!response.ok) throw new Error('The selected Google Drive file could not be downloaded.')
-      const blob = await response.blob(); await selectFile(new File([blob], name, { type: mimeType })); setDriveFiles([]); setUploadSource('device')
-    } catch (error) { setNotice(error instanceof Error ? error.message : 'The Drive file could not be imported.') } finally { setDriveLoading(false) }
-  }
-  async function signOut() { await authClient.signOut(); window.location.href = '/sign-in' }
-  async function loadCases() { try { const response = await fetch('/api/cases', { cache: 'no-store' }); if (!response.ok) throw new Error('Unable to load case queue.'); setCases(await response.json()) } catch (error) { setNotice(error instanceof Error ? error.message : 'Unable to load case queue.') } }
-  async function loadAudit() { try { const response = await fetch('/api/audit', { cache: 'no-store' }); if (!response.ok) throw new Error('Unable to load audit history.'); setAuditEvents(await response.json()) } catch (error) { setNotice(error instanceof Error ? error.message : 'Unable to load audit history.') } }
-  async function updateCase(id: string, status: string) { const response = await fetch('/api/cases', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, status }) }); if (response.ok) { await loadCases(); await loadAudit(); setNotice('Case status updated and audit event recorded.') } }
-  function navigate(view: View) { setActiveView(view); setMobileNav(false); setNotice(''); if (view === 'new') { setFile(null); setResult(null); } if (view === 'queue') void loadCases(); if (view === 'history') void loadAudit() }
-
-  function renderWorkspace() {
-    if (activeView === 'queue') return <><div className="workspace-toolbar"><div><span className="eyebrow">{cases.length.toString().padStart(2, '0')} ACTIVE CASES</span><h2>Case queue.</h2><p>Persistent cases scoped to your signed-in officer account.</p></div><button className="secondary-button" onClick={() => void loadCases()}>Refresh queue</button></div><div className="data-table">{cases.length ? cases.map((item) => <div className="data-row" key={item.id}><span><b>{item.fileName}</b><small>{item.fileType} · {new Date(item.createdAt).toLocaleString()}</small></span><strong className={item.status === 'REVIEW' ? 'warn' : ''}>{item.status}</strong><button className="row-action" onClick={() => void updateCase(item.id, item.status === 'REVIEW' ? 'ASSIGNED' : 'RESOLVED')}>{item.status === 'REVIEW' ? 'Assign' : 'Resolve'}</button></div>) : <p className="empty-state">No cases yet. Completed screenings will appear here.</p>}</div></>
-    if (activeView === 'history') return <><div className="workspace-toolbar"><div><span className="eyebrow">AUDIT TRAIL</span><h2>Audit history.</h2><p>Immutable case events scoped to your signed-in officer account.</p></div><button className="secondary-button" onClick={() => void loadAudit()}>Refresh history</button></div><div className="timeline">{auditEvents.length ? auditEvents.map((event) => <div key={event.id}><span className="timeline-dot" /><p><b>{event.action.replaceAll('_', ' ')} · {event.detail}</b><small>{new Date(event.createdAt).toLocaleString()}</small></p></div>) : <p className="empty-state">No audit events yet.</p>}</div></>
-    if (activeView === 'analytics') return <><div className="workspace-toolbar"><div><span className="eyebrow">OPERATIONS / 30 DAYS</span><h2>Operational analytics.</h2><p>Use these indicators to spot workload shifts and review model performance.</p></div><button className="secondary-button" onClick={() => setNotice('Analytics view set to 30 days.')}>30 days</button></div><div className="analytics-grid"><div><span>ANALYSES</span><strong>2,418</strong><small>+12.4% vs prior period</small></div><div><span>AVG CONFIDENCE</span><strong>93.8</strong><small>Target ≥ 90</small></div><div><span>REFERRAL RATE</span><strong>8.2%</strong><small>Within operating range</small></div></div><div className="chart-bars" aria-label="Screening volume chart">{[42,58,48,76,64,88,72].map((height, index) => <span style={{ height: `${height}%` }} key={index} />)}</div></>
-    return <><div className="workspace-toolbar"><div><span className="eyebrow">NODE 04 / CONFIGURATION</span><h2>System settings.</h2><p>Manage operator preferences and local processing safeguards.</p></div><button className="secondary-button" onClick={toggleTheme}>{theme === 'dark' ? 'Use light mode' : 'Use dark mode'}</button></div><div className="settings-list"><label><span><b>Secure online processing</b><small>Documents use authenticated, monitored analysis services.</small></span><input type="checkbox" checked readOnly /></label><label><span><b>Require secondary review</b><small>Flag scores below 90 for another officer.</small></span><input type="checkbox" defaultChecked /></label><label><span><b>Compact navigation</b><small>Keep the quick access rail visible.</small></span><input type="checkbox" /></label></div></>
+      const response = await fetch('/api/cases', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, status }),
+      })
+      const data = await response.json().catch(() => null)
+      if (!response.ok) throw new Error(data?.error ?? 'Case update failed.')
+      setCases((current) => current.map((item) => (item.id === id ? { ...item, status } : item)))
+      announce(`Case moved to ${status} and written to the audit chain.`)
+    } catch (error) {
+      announce(error instanceof Error ? error.message : 'Case update failed.', 'error')
+    }
   }
 
-  return <main className="console-shell">
-    <aside className={`console-sidebar ${mobileNav ? 'mobile-open' : ''}`}>
-      <div className="brand-lockup"><div className="brand-mark"><ShieldCheck size={21} /></div><div><b>SENTINEL<span>-ID</span></b><small>OFFICER CONSOLE</small></div><button className="close-nav" onClick={() => setMobileNav(false)}><X size={17} /></button></div>
-      <div className="node-chip" title="A controlled online processing environment with monitored service access"><span className="pulse" /> NODE 04 · ONLINE</div>
-      <nav aria-label="Officer navigation">{navItems.map(({ id, label, icon: Icon, badge }) => <button key={id} className={`nav-item ${activeView === id ? 'active' : ''}`} onClick={() => navigate(id)}><Icon size={17} /> {label} {badge && <b>{badge}</b>}</button>)}</nav>
-      <div className="sidebar-bottom"><div className="offline-card"><LockKeyhole size={14} /><span>SECURE ONLINE ACCESS<br /><strong>MONITORED SERVICES</strong></span></div><button className="signout" onClick={signOut}><LogOut size={15} /> Sign out</button></div>
-    </aside>
-    {mobileNav && <button className="nav-backdrop" aria-label="Close navigation" onClick={() => setMobileNav(false)} />}
-    <section className="console-main">
-      <header className="console-header"><button className="mobile-menu" aria-label="Open navigation" onClick={() => setMobileNav(true)}><Menu size={20} /></button><div><span className="eyebrow">CHECKPOINT / {activeView.toUpperCase()}</span><h1>Good afternoon, {user.name?.split(' ')[0] || 'Officer'}.</h1></div><div className="header-actions"><button className="theme-toggle" type="button" onClick={toggleTheme} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`} title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}>{theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}<span>{theme === 'dark' ? 'Light' : 'Dark'}</span></button><div className="header-user"><div className="avatar">{(user.name || 'O').slice(0, 2).toUpperCase()}</div><span>{user.email}</span></div></div></header>
-      <div className="console-content">
-        {activeView === 'new' && <>
-          <section className="hero-row"><div><p className="eyebrow">DOCUMENT INTELLIGENCE</p><h2>Verify the document.<br /><em>Trust the evidence.</em></h2><p className="hero-copy">Upload an Indian identity document image, screenshot, or PDF. The console validates the file, reconciles OCR and QR/MRZ evidence, then produces a conservative review score.</p></div><div className="hero-mark">S<span>01</span></div></section>
-          <section className="upload-card"><div className="upload-heading"><div><span className="eyebrow">01 / CAPTURE INPUT</span><h3>Start a document screening</h3></div><span className="format-note">JPG · PNG · WEBP · PDF <b>≤ 10 MB</b></span></div><div className="document-selector"><label htmlFor="document-type">DOCUMENT TYPE<select id="document-type" value={documentType} onChange={(event) => { setDocumentType(event.target.value as DocumentType); setFile(null); setResult(null); setNotice('') }}>{Object.entries(documentProfiles).map(([value, profile]) => <option key={value} value={value}>{profile.label}</option>)}</select></label><p>{documentProfiles[documentType].helper}</p></div><div className="upload-source-tabs" role="tablist" aria-label="Upload source"><button type="button" className={uploadSource === 'device' ? 'active' : ''} onClick={() => setUploadSource('device')}>Upload from this device</button><button type="button" className={uploadSource === 'drive' ? 'active' : ''} onClick={() => { setUploadSource('drive'); setNotice('Google Drive is connected. Choose a Drive file to import.'); }}>Upload from Google Drive</button></div>{uploadSource === 'device' ? <label className="dropzone"><input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => selectFile(event.target.files?.[0] || null)} /><UploadCloud size={28} /><strong>{file ? file.name : 'Drop a file here or browse'}</strong><span>{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB · ready for analysis` : `${documentProfiles[documentType].label} · image, screenshot, or PDF`}</span></label> : <div className="drive-picker-wrap"><button type="button" className="dropzone drive-picker" onClick={() => void openDrivePicker()} disabled={driveLoading}><UploadCloud size={28} /><strong>{driveLoading ? 'Loading Google Drive…' : 'Choose from Google Drive'}</strong><span>Private per-officer Drive access · no document retention</span></button>{driveFiles.length > 0 && <div className="drive-file-list" aria-label="Google Drive files">{driveFiles.map((driveFile) => <button type="button" key={driveFile.id} onClick={() => void selectDriveFile(driveFile.id, driveFile.name, driveFile.mimeType)}><strong>{driveFile.name}</strong><span>{driveFile.mimeType} {driveFile.size ? `· ${Math.round(Number(driveFile.size) / 1024)} KB` : ''}</span></button>)}</div>}</div>}<div className="upload-actions"><span className="privacy-note" title="The node is the controlled runtime that validates and analyzes files. In a genuinely air-gapped deployment, egress is blocked; this preview uses the configured AI Gateway for multimodal OCR, so do not describe it as fully air-gapped until the model is self-hosted locally."><LockKeyhole size={14} /> Local validation · AI Gateway analysis</span><button className="primary-button" onClick={analyze} disabled={!file || analyzing}>{analyzing ? 'Analyzing document…' : 'Run analysis'} <ArrowRight size={16} /></button></div>{notice && <p className="form-error">{notice}</p>}</section>
-          {result && <section aria-live="polite" className={`result-card ${result.verdict === 'GENUINE' ? 'clear' : 'refer'}`}><div className="result-score"><strong>{result.confidence}</strong><span>% confidence</span><small>{result.provider === 'instant preflight fallback' ? 'Instant quality score — manual review' : result.confidence === 0 ? 'Unavailable — manual review' : result.verdict === 'GENUINE' ? 'Evidence-supported, not proof of authenticity' : 'Conservative evidence score'}</small></div><div><span className="eyebrow">02 / OCR + AI RESULT �� {result.profile.shortLabel}</span><h3>{result.verdict === 'GENUINE' ? 'LIKELY GENUINE' : result.verdict === 'LIKELY_FAKE' ? 'LIKELY FAKE' : 'MANUAL REVIEW REQUIRED'}</h3><p>{result.summary}</p><div className="result-evidence"><b>Risk assessment</b><span><strong>{result.riskLevel || 'REVIEW'}</strong> · {result.riskScore ?? '—'}/100 risk score</span>{result.riskReasons?.map((reason) => <span className="evidence-fail" key={reason}>{reason}</span>)}<b>OCR extraction</b>{result.ocrFields.length ? result.ocrFields.map((field) => <span key={field.field}><strong>{field.field}</strong> {field.value} <i>{field.status}</i></span>) : <span>No reliable OCR fields extracted.</span>}<b>Verification path</b><div className="evidence-timeline"><span className="complete"><strong>01</strong> File integrity checked</span><span className={result.ocrFields.length ? 'complete' : 'pending'}><strong>02</strong> OCR fields {result.ocrFields.length ? 'reconciled' : 'awaiting reliable extraction'}</span><span className={result.aiFindings.length ? 'complete' : 'pending'}><strong>03</strong> AI visual review {result.aiFindings.length ? 'completed' : 'unavailable'}</span><span className={result.failedChecks.length ? 'review' : 'complete'}><strong>04</strong> Officer decision {result.failedChecks.length ? 'required' : 'supported by evidence'}</span></div><b>AI findings</b>{result.aiFindings.map((finding) => <span key={finding}>{finding}</span>)}{result.failedChecks.map((check) => <span className="evidence-fail" key={check}>{check}</span>)}</div><small className="provenance">{result.provider} · {result.model} · deterministic checks applied{result.documentHash ? ` · file ${result.documentHash}` : ''}</small>{result.provider.startsWith('local OCR fallback') && <button className="secondary-button result-retry" onClick={analyze}>Retry analysis</button>}</div><BadgeCheck size={28} /></section>}
-          <div className="stat-row"><div><span>ANALYSES TODAY</span><strong>{liveMetrics.analysesToday}</strong><small>Live case count · refreshes every 10s</small></div><div><span>MEDIAN LATENCY</span><strong>{liveMetrics.medianLatency ? `${liveMetrics.medianLatency.toFixed(1)}s` : '—'}</strong><small>Measured this session · target ≤ 4 seconds</small></div><div><span>MODEL BUNDLE</span><strong>v0.8.4</strong><small>SHA 9a7f…d21c</small></div><div><span>NODE HEALTH</span><strong>{liveMetrics.nodeHealth === 'Operational' ? '99.98%' : 'DEGRADED'}</strong><small>{liveMetrics.nodeHealth === 'Operational' ? 'API heartbeat operational' : 'API heartbeat unavailable'}</small></div></div>
-        </>}
-        {activeView !== 'new' && <section className="workspace-card">{renderWorkspace()}<button className="primary-button" onClick={() => navigate('new')}>Start new screening <ArrowRight size={16} /></button>{notice && <p className="form-success">{notice}</p>}</section>}
-      </div>
-      <footer className="console-footer"><span><span className="pulse" /> SYSTEM NOMINAL</span><span>RETENTION POLICY <b>30 DAYS</b></span><span>SENTINEL-ID / SIH 2026</span></footer>
-    </section>
-  </main>
+  async function signOut() {
+    try {
+      if (user.mode === 'demo') await fetch('/api/session/demo', { method: 'DELETE' })
+      else await authClient.signOut()
+    } catch {
+      /* the redirect below still ends the local session */
+    } finally {
+      window.location.href = '/sign-in'
+    }
+  }
+
+  const metrics = useMemo(() => {
+    const today = new Date().toDateString()
+    const sorted = [...latencies].sort((a, b) => a - b)
+    return {
+      today: cases.filter((item) => new Date(item.createdAt).toDateString() === today).length,
+      review: cases.filter((item) => item.status === 'REVIEW').length,
+      resolved: cases.filter((item) => item.status === 'RESOLVED').length,
+      median: sorted.length ? sorted[Math.floor(sorted.length / 2)] : null,
+      total: cases.length,
+    }
+  }, [cases, latencies])
+
+  const documentMeta = DOCUMENTS[documentType]
+  const riskTone = result ? (result.riskLevel === 'HIGH' ? 'danger' : result.riskLevel === 'REVIEW' ? 'warn' : 'accent') : 'accent'
+
+  return (
+    <div className="console">
+      <aside className={`console-rail ${railOpen ? 'open' : ''}`} aria-label="Console navigation">
+        <div className="rail-brand">
+          <span className="brand-mark" aria-hidden="true">
+            <ShieldCheck size={16} />
+          </span>
+          <div>
+            <b style={{ fontSize: 13, letterSpacing: '0.02em' }}>SENTINEL-ID</b>
+            <small style={{ display: 'block', fontSize: 9, letterSpacing: '0.14em', color: 'var(--muted)' }}>
+              OFFICER CONSOLE
+            </small>
+          </div>
+          <button
+            className="icon-btn"
+            style={{ marginLeft: 'auto' }}
+            onClick={() => setRailOpen(false)}
+            aria-label="Close navigation"
+          >
+            <X size={15} />
+          </button>
+        </div>
+
+        <nav className="rail-nav">
+          {NAV.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              className={view === id ? 'active' : ''}
+              aria-current={view === id ? 'page' : undefined}
+              onClick={() => {
+                setView(id)
+                setRailOpen(false)
+                setNotice('')
+              }}
+            >
+              <Icon size={15} /> {label}
+              {id === 'queue' && metrics.review > 0 && <b>{metrics.review}</b>}
+            </button>
+          ))}
+        </nav>
+
+        <div className="rail-foot">
+          <div className="rail-status">
+            <span className="row" style={{ gap: 6 }}>
+              <span
+                className={`dot ${aiReady ? 'live' : ''}`}
+                style={aiReady ? undefined : { background: 'var(--amber)', boxShadow: 'none' }}
+              />
+              {deployment.mode === 'demo' ? 'DEMO MODE' : 'OPERATIONAL'}
+            </span>
+            <span>
+              MODEL <strong>{aiReady ? 'GEMINI LIVE' : 'OFFLINE ENGINE'}</strong>
+            </span>
+            <span>
+              STORAGE <strong>{deployment.databaseConfigured ? 'POSTGRES' : 'IN MEMORY'}</strong>
+            </span>
+          </div>
+          <div className="rail-user">
+            <span className="avatar">{(user.name || user.email).slice(0, 2).toUpperCase()}</span>
+            <div>
+              <b style={{ fontSize: 12, display: 'block' }}>{user.name}</b>
+              <span title={user.email}>{user.email}</span>
+            </div>
+          </div>
+          <button type="button" className="btn ghost sm block" onClick={() => void signOut()}>
+            <LogOut size={13} /> Sign out
+          </button>
+        </div>
+      </aside>
+
+      {railOpen && (
+        <button type="button" className="rail-backdrop" aria-label="Close navigation" onClick={() => setRailOpen(false)} />
+      )}
+
+      <main className="console-main">
+        <header className="console-top">
+          <button className="icon-btn mobile-bar" onClick={() => setRailOpen(true)} aria-label="Open navigation">
+            <Menu size={17} />
+          </button>
+          <div>
+            <span className="section-label">{NAV.find((item) => item.id === view)?.label}</span>
+            <h1>
+              {view === 'screen' && 'Document screening'}
+              {view === 'triage' && 'Intent triage'}
+              {view === 'queue' && 'Case queue'}
+              {view === 'audit' && 'Audit trail'}
+              {view === 'settings' && 'Settings'}
+            </h1>
+          </div>
+          <div className="top-actions">
+            <span
+              className={`chip ${aiReady ? 'accent' : 'warn'}`}
+              title={aiReady ? 'Gemini is configured on this deployment' : 'No Gemini credential — deterministic engine only'}
+            >
+              <Activity size={11} /> {aiReady ? 'Gemini live' : 'Offline engine'}
+            </span>
+            <ThemeToggle compact />
+          </div>
+        </header>
+
+        <div className="console-body">
+          {notice && (
+            <p className={`banner ${noticeTone}`} role={noticeTone === 'error' ? 'alert' : 'status'} ref={liveRef}>
+              <AlertTriangle size={14} style={{ flex: 'none', marginTop: 2 }} /> {notice}
+            </p>
+          )}
+
+          {view === 'screen' && (
+            <>
+              <div className="page-intro">
+                <span className="eyebrow">Evidence-first screening</span>
+                <h2>Turn a document photo into a defensible review.</h2>
+                <p>
+                  Deterministic checks run first; Gemini reviews the visual evidence second; the fusion stage refuses to
+                  claim more than the evidence supports. Uploads are processed in memory and discarded with the response.
+                </p>
+              </div>
+
+              <div className="screen-grid">
+                <section className="card card-pad">
+                  <div className="card-head">
+                    <div>
+                      <span className="section-label">01 / Capture</span>
+                      <h3>Start a screening</h3>
+                    </div>
+                    <span className="chip">JPG · PNG · WEBP · PDF ≤ 10 MB</span>
+                  </div>
+
+                  <div className="sample-row" style={{ marginBottom: 14 }}>
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={() => setSamplesOpen((value) => !value)}
+                      aria-expanded={samplesOpen}
+                      aria-controls="sample-list"
+                    >
+                      <FileText size={13} /> {samplesOpen ? 'Hide sample captures' : 'Use a sample capture'}
+                    </button>
+                    <span className="section-label" style={{ alignSelf: 'center' }}>
+                      synthetic · safe to upload
+                    </span>
+                  </div>
+                  {samplesOpen && (
+                    <div id="sample-list" className="table" style={{ marginBottom: 14 }}>
+                      {SAMPLES.map((sample) => (
+                        <div className="table-row" key={sample.path} style={{ gridTemplateColumns: '1fr auto' }}>
+                          <span>
+                            <b>{sample.label}</b>
+                            <small>{sample.note}</small>
+                          </span>
+                          <button type="button" className="btn ghost sm" onClick={() => void loadSample(sample)}>
+                            Load
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <label className="field" htmlFor="doc-type" style={{ marginBottom: 10 }}>
+                    <span>Document type</span>
+                    <select
+                      id="doc-type"
+                      className="select"
+                      value={documentType}
+                      onChange={(event) => {
+                        setDocumentType(event.target.value as DocumentType)
+                        setFile(null)
+                        setResult(null)
+                        setNotice('')
+                      }}
+                    >
+                      {Object.entries(DOCUMENTS).map(([value, meta]) => (
+                        <option key={value} value={value}>
+                          {meta.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="muted" style={{ fontSize: 12, marginBottom: 14 }}>
+                    {documentMeta.helper}
+                  </p>
+
+                  <div
+                    className={`dropzone ${dragging ? 'dragging' : ''}`}
+                    onClick={() => inputRef.current?.click()}
+                    onDragOver={(event) => {
+                      event.preventDefault()
+                      setDragging(true)
+                    }}
+                    onDragLeave={() => setDragging(false)}
+                    onDrop={(event) => {
+                      event.preventDefault()
+                      setDragging(false)
+                      void pickFile(event.dataTransfer.files?.[0] ?? null)
+                    }}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault()
+                        inputRef.current?.click()
+                      }
+                    }}
+                    aria-label="Choose a document to screen"
+                  >
+                    <input
+                      ref={inputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,application/pdf"
+                      onChange={(event) => void pickFile(event.target.files?.[0] ?? null)}
+                      tabIndex={-1}
+                    />
+                    <UploadCloud size={26} aria-hidden="true" />
+                    <strong>{file ? file.name : 'Drop a file or click to browse'}</strong>
+                    <span>
+                      {file
+                        ? `${(file.size / 1024 / 1024).toFixed(2)} MB · ${file.type}`
+                        : `${documentMeta.label} · photo, screenshot or PDF`}
+                    </span>
+                  </div>
+
+                  <div className="spread" style={{ marginTop: 16 }}>
+                    <span className="section-label">Processed in memory · no retention in demo mode</span>
+                    <button
+                      type="button"
+                      className="btn primary"
+                      onClick={() => void runScreening()}
+                      disabled={!file || screening}
+                    >
+                      {screening ? <Loader2 size={15} className="spin" /> : <ArrowRight size={15} />}
+                      {screening ? 'Screening…' : 'Run screening'}
+                    </button>
+                  </div>
+                </section>
+
+                <section className="card card-pad">
+                  <div className="card-head">
+                    <div>
+                      <span className="section-label">02 / Checks applied</span>
+                      <h3>{documentMeta.short}</h3>
+                    </div>
+                  </div>
+                  <ul className="check-list">
+                    {documentMeta.signals.map((signal) => (
+                      <li key={signal}>
+                        <Check size={13} aria-hidden="true" />
+                        <span>{signal}</span>
+                        <em>code + model</em>
+                      </li>
+                    ))}
+                  </ul>
+                  <hr className="rule" />
+                  <p className="muted" style={{ fontSize: 12, lineHeight: 1.6 }}>
+                    Screenshots, cropped captures, missing issuer context and unreadable text always route to manual review.
+                    A visible QR code is decoded for reconciliation, never treated as proof of authenticity.
+                  </p>
+                </section>
+              </div>
+
+              {result && (
+                <section className="card card-pad" aria-live="polite">
+                  <div className="verdict-head">
+                    <div
+                      className="score-ring"
+                      style={{ ['--score-rotation' as string]: `${Math.round((result.confidence / 100) * 360)}deg` }}
+                    >
+                      <strong>{result.confidence}</strong>
+                      <span>evidence</span>
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <span className="row" style={{ gap: 6, marginBottom: 8 }}>
+                        <span className={`chip ${result.verdict === 'LIKELY_FAKE' ? 'danger' : result.verdict === 'GENUINE' ? 'accent' : 'warn'}`}>
+                          {result.verdict.replaceAll('_', ' ')}
+                        </span>
+                        <span className={`chip ${riskTone}`}>
+                          risk {result.riskLevel} · {result.riskScore}/100
+                        </span>
+                        <span className="chip">{result.model}</span>
+                        <span className="chip">{result.latencyMs ?? 0} ms</span>
+                      </span>
+                      <h3>{documentMeta.label} screening result</h3>
+                      <p>{result.summary}</p>
+                    </div>
+                  </div>
+
+                  <hr className="rule" />
+
+                  <div className="result-grid">
+                    <div className="panel-block">
+                      <h4>Deterministic checks</h4>
+                      <ul className="check-list">
+                        {result.evidence.checks.length ? (
+                          result.evidence.checks.map((check) => {
+                            // An unavailable OCR engine is an infrastructure fact, not
+                            // evidence against the document — show it as a warning.
+                            const isInfra = check.id === 'ocr' && !check.passed && Boolean(result.ocr?.unavailableReason ?? result.ocr?.languages === 'n/a')
+                            return (
+                              <li key={check.id} className={check.passed || isInfra ? '' : 'fail'}>
+                                {check.passed ? (
+                                  <Check size={13} aria-hidden="true" />
+                                ) : isInfra ? (
+                                  <AlertTriangle size={13} aria-hidden="true" style={{ color: 'var(--amber)' }} />
+                                ) : (
+                                  <XCircle size={13} aria-hidden="true" />
+                                )}
+                                <span title={check.detail}>{check.label}</span>
+                                <em style={isInfra ? { color: 'var(--amber)' } : undefined}>
+                                  {check.passed ? 'pass' : isInfra ? 'engine offline' : 'fail'}
+                                </em>
+                              </li>
+                            )
+                          })
+                        ) : (
+                          <li className="fail">
+                            <XCircle size={13} aria-hidden="true" />
+                            <span>{result.failedChecks[0] ?? 'No deterministic checks were applied.'}</span>
+                            <em>—</em>
+                          </li>
+                        )}
+                      </ul>
+                      <p className="muted" style={{ fontSize: 11, marginTop: 10, lineHeight: 1.5 }}>
+                        {result.evidence.scoreSemantics}
+                      </p>
+                    </div>
+
+                    <div className="panel-block">
+                      <h4>Why this verdict</h4>
+                      {result.riskReasons.length ? (
+                        <ul className="fact-list">
+                          {result.riskReasons.map((reason) => (
+                            <li key={reason}>
+                              <span>{reason}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="muted" style={{ fontSize: 12 }}>
+                          No blocking signal was found in the available evidence.
+                        </p>
+                      )}
+                      {result.recommendedActions.length > 0 && (
+                        <>
+                          <h4 style={{ marginTop: 14 }}>Recommended next steps</h4>
+                          <ul className="fact-list">
+                            {result.recommendedActions.map((action) => (
+                              <li key={action}>
+                                <span>{action}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="result-grid" style={{ marginTop: 14 }}>
+                    <div className="panel-block">
+                      <h4>Extracted fields</h4>
+                      {result.ocrFields.length ? (
+                        <ul className="fact-list">
+                          {result.ocrFields.map((field) => (
+                            <li key={`${field.field}-${field.value}`}>
+                              <span>
+                                <b style={{ fontWeight: 600 }}>{field.field}</b>: {field.value}
+                              </span>
+                              <span>{field.status}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="muted" style={{ fontSize: 12 }}>
+                          No reliable fields were extracted. This alone requires manual review.
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="panel-block">
+                      <h4>Model findings</h4>
+                      {result.aiFindings.length ? (
+                        <ul className="fact-list">
+                          {result.aiFindings.slice(0, 8).map((finding) => (
+                            <li key={finding}>
+                              <span>{finding}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="muted" style={{ fontSize: 12 }}>
+                          No model findings were returned.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <hr className="rule" />
+                  <dl className="kv">
+                    <dt>Provenance</dt>
+                    <dd>
+                      {result.provider} · {result.model}
+                    </dd>
+                    <dt>File fingerprint</dt>
+                    <dd className="mono">{result.documentHash ?? '—'}</dd>
+                    <dt>Preflight</dt>
+                    <dd>
+                      integrity {result.preflight?.integrity ?? '—'}%
+                      {result.preflight?.dimensions
+                        ? ` · ${result.preflight.dimensions.width}×${result.preflight.dimensions.height}px`
+                        : ''}
+                      {result.ocr ? ` · OCR ${result.ocr.characters} chars (${result.ocr.confidence}% confidence)` : ''}
+                      {result.ocr?.transcriptionCharacters
+                        ? ` · model transcription ${result.ocr.transcriptionCharacters} chars (unverified)`
+                        : ''}
+                    </dd>
+                    {result.ocr?.unavailableReason && (
+                      <>
+                        <dt>OCR status</dt>
+                        <dd style={{ color: 'var(--amber)' }}>{result.ocr.unavailableReason}</dd>
+                      </>
+                    )}
+                    <dt>Retention</dt>
+                    <dd>{result.retention === 'none' ? 'None — processed in memory' : result.retention ?? '—'}</dd>
+                  </dl>
+
+                  <p className="disclaimer" style={{ marginTop: 14 }}>
+                    <ShieldQuestion size={12} style={{ verticalAlign: '-2px', marginRight: 5 }} aria-hidden="true" />
+                    Confidence is an evidence score, not a probability of authenticity. A human officer must verify with an
+                    authoritative issuer source before any enforcement decision.
+                  </p>
+                </section>
+              )}
+
+              <div className="metric-grid">
+                <div className="metric">
+                  <span>Screened today</span>
+                  <strong>{metrics.today}</strong>
+                  <small>{metrics.total} total cases</small>
+                </div>
+                <div className="metric">
+                  <span>Open reviews</span>
+                  <strong>{metrics.review}</strong>
+                  <small>{metrics.resolved} resolved</small>
+                </div>
+                <div className="metric">
+                  <span>Median latency</span>
+                  <strong>{metrics.median ? `${(metrics.median / 1000).toFixed(1)}s` : '—'}</strong>
+                  <small>This session</small>
+                </div>
+                <div className="metric">
+                  <span>Model</span>
+                  <strong style={{ fontSize: 17 }}>{aiReady ? 'Gemini 2.5' : 'Offline'}</strong>
+                  <small>{aiReady ? 'Deterministic fusion on' : 'No credential configured'}</small>
+                </div>
+              </div>
+            </>
+          )}
+
+          {view === 'triage' && (
+            <>
+              <div className="page-intro">
+                <span className="eyebrow">The universal bridge</span>
+                <h2>Messy input in. Verified action plan out.</h2>
+                <p>
+                  Triage accepts a voice-note transcript, an SMS forward, a photo or a messy stack of medical history, then
+                  returns a structured plan with explicit verification status. Deterministic checks (pincode shape,
+                  coordinate bounds, number formats) are merged in and always win over model claims.
+                </p>
+              </div>
+              <TriageConsole anonymous={false} />
+            </>
+          )}
+
+          {view === 'queue' && (
+            <>
+              <div className="page-intro">
+                <span className="eyebrow">Case management</span>
+                <h2>Review queue</h2>
+                <p>
+                  Cases are scoped to your identity. State changes are appended to the hash-chained audit trail, so a review
+                  decision can always be traced back to a person and a time.
+                </p>
+              </div>
+              <section className="card">
+                <div className="spread" style={{ padding: '14px 16px', borderBottom: '1px solid var(--line)' }}>
+                  <span className="section-label">
+                    {cases.length} case{cases.length === 1 ? '' : 's'} · {metrics.review} awaiting review
+                  </span>
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    onClick={() => void loadCases()}
+                    disabled={loading === 'cases'}
+                  >
+                    {loading === 'cases' ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />} Refresh
+                  </button>
+                </div>
+                {cases.length ? (
+                  <div className="table">
+                    <div className="table-row head">
+                      <span>Document</span>
+                      <span>Screened</span>
+                      <span>Evidence</span>
+                      <span>Action</span>
+                    </div>
+                    {cases.map((item) => (
+                      <div className="table-row" key={item.id}>
+                        <span>
+                          <b>{item.fileName}</b>
+                          <small>{item.documentType ?? item.fileType}</small>
+                        </span>
+                        <span>
+                          <small style={{ color: 'var(--muted)' }}>{new Date(item.createdAt).toLocaleString()}</small>
+                        </span>
+                        <span>
+                          <b>{item.score ?? '—'}%</b>
+                          <small>{item.verdict?.replaceAll('_', ' ') ?? 'no verdict'}</small>
+                        </span>
+                        <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                          <span
+                            className={`chip ${item.status === 'REVIEW' ? 'warn' : item.status === 'RESOLVED' ? 'accent' : ''}`}
+                          >
+                            {item.status}
+                          </span>
+                          {item.status !== 'RESOLVED' && (
+                            <button
+                              type="button"
+                              className="btn ghost sm"
+                              onClick={() => void updateCase(item.id, item.status === 'REVIEW' ? 'ASSIGNED' : 'RESOLVED')}
+                            >
+                              {item.status === 'REVIEW' ? 'Assign' : 'Resolve'}
+                            </button>
+                          )}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="empty">No cases yet. Completed screenings appear here automatically.</p>
+                )}
+              </section>
+            </>
+          )}
+
+          {view === 'audit' && (
+            <>
+              <div className="page-intro">
+                <span className="eyebrow">Accountability</span>
+                <h2>Tamper-evident audit trail</h2>
+                <p>
+                  Each event hashes the previous event, forming a per-officer chain. The integrity check re-walks the chain;
+                  editing or removing an earlier record breaks it and is reported here.
+                </p>
+              </div>
+
+              {integrity && (
+                <p className={`integrity ${integrity.valid ? '' : 'broken'}`}>
+                  {integrity.valid ? <ShieldCheck size={15} aria-hidden="true" /> : <AlertTriangle size={15} aria-hidden="true" />}
+                  {integrity.valid
+                    ? `Chain intact · ${integrity.entries} events verified · head ${integrity.head.slice(0, 18)}…`
+                    : `Chain broken at ${integrity.head.slice(0, 18)}… — a record was altered or removed.`}
+                </p>
+              )}
+
+              <section className="card">
+                <div className="spread" style={{ padding: '14px 16px', borderBottom: '1px solid var(--line)' }}>
+                  <span className="section-label">{audit.length} events</span>
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    onClick={() => void loadAudit()}
+                    disabled={loading === 'audit'}
+                  >
+                    {loading === 'audit' ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />} Verify again
+                  </button>
+                </div>
+                {audit.length ? (
+                  <ul className="timeline" style={{ padding: '6px 16px 14px' }}>
+                    {audit.map((event) => (
+                      <li key={event.id}>
+                        <span className="timeline-marker" aria-hidden="true" />
+                        <div>
+                          <b>{event.action.replaceAll('_', ' ')}</b>
+                          <span className="muted" style={{ fontSize: 12.5, display: 'block' }}>
+                            {event.detail}
+                          </span>
+                          <small>
+                            {new Date(event.createdAt).toLocaleString()}
+                            {event.hash ? ` · ${event.hash.slice(0, 12)}` : ''}
+                          </small>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="empty">No audit events yet. Run a screening or triage to populate the chain.</p>
+                )}
+              </section>
+            </>
+          )}
+
+          {view === 'settings' && (
+            <>
+              <div className="page-intro">
+                <span className="eyebrow">Configuration</span>
+                <h2>Deployment posture</h2>
+                <p>Read-only view of what this instance can actually do. No capability is claimed unless it is configured.</p>
+              </div>
+
+              <div className="result-grid">
+                <section className="card card-pad">
+                  <div className="card-head">
+                    <div>
+                      <span className="section-label">Runtime</span>
+                      <h3>Mode and storage</h3>
+                    </div>
+                  </div>
+                  <dl className="kv">
+                    <dt>Mode</dt>
+                    <dd>{deployment.mode === 'demo' ? 'Demo — no persistence' : 'Operational'}</dd>
+                    <dt>Database</dt>
+                    <dd>{deployment.databaseConfigured ? 'Postgres configured' : 'Not configured — in-memory demo store'}</dd>
+                    <dt>Gemini</dt>
+                    <dd>{deployment.aiConfigured ? 'Credential present — Gemini live' : 'No credential — deterministic engine only'}</dd>
+                    <dt>Model chain</dt>
+                    <dd className="mono" style={{ fontSize: 11.5 }}>
+                      {deployment.aiConfigured ? 'see /api/health for the resolved attempt order' : 'n/a'}
+                    </dd>
+                    <dt>Session secret</dt>
+                    <dd>{deployment.sessionSecretEphemeral ? 'Ephemeral (resets on restart)' : 'Configured'}</dd>
+                    <dt>Demo login</dt>
+                    <dd>{deployment.demoLoginEnabled ? 'Enabled' : 'Disabled'}</dd>
+                    <dt>Public triage</dt>
+                    <dd>{deployment.publicDemoEnabled ? 'Enabled, rate limited per IP' : 'Sign-in required'}</dd>
+                  </dl>
+                </section>
+
+                <section className="card card-pad">
+                  <div className="card-head">
+                    <div>
+                      <span className="section-label">Safety controls</span>
+                      <h3>Fixed by design</h3>
+                    </div>
+                  </div>
+                  <div className="toggle-row">
+                    <span>
+                      <b>Deterministic checks before the model</b>
+                      <small>File signature, MRZ, Verhoeff, PAN/EPIC, date plausibility.</small>
+                    </span>
+                    <span className="switch" role="switch" aria-checked="true" aria-readonly="true" aria-disabled="true" />
+                  </div>
+                  <div className="toggle-row">
+                    <span>
+                      <b>Confidence capped by evidence</b>
+                      <small>A model can raise the score by at most 12 points.</small>
+                    </span>
+                    <span className="switch" role="switch" aria-checked="true" aria-readonly="true" aria-disabled="true" />
+                  </div>
+                  <div className="toggle-row">
+                    <span>
+                      <b>No document retention</b>
+                      <small>Uploads are processed in memory and discarded with the response.</small>
+                    </span>
+                    <span className="switch" role="switch" aria-checked="true" aria-readonly="true" aria-disabled="true" />
+                  </div>
+                  <div className="toggle-row">
+                    <span>
+                      <b>Demo login</b>
+                      <small>Session is signed, httpOnly and non-persistent.</small>
+                    </span>
+                    <button
+                      type="button"
+                      className="switch"
+                      role="switch"
+                      aria-checked={demoLogin}
+                      aria-label="Demo login preference"
+                      onClick={() => setDemoLogin((value) => !value)}
+                    />
+                  </div>
+                  <p className="muted" style={{ fontSize: 11.5, marginTop: 12, lineHeight: 1.5 }}>
+                    The demo-login switch is a walkthrough preference stored in this page only. The server-side gate is{' '}
+                    <code>SENTINEL_DEMO_LOGIN</code>.
+                  </p>
+                </section>
+              </div>
+
+              <section className="card card-pad">
+                <div className="card-head">
+                  <div>
+                    <span className="section-label">Next integration</span>
+                    <h3>What would make this production-ready</h3>
+                  </div>
+                  <Cpu size={18} style={{ color: 'var(--muted)' }} aria-hidden="true" />
+                </div>
+                <ul className="check-list">
+                  {[
+                    ['Issuer APIs', 'UIDAI/DigiLocker, MEA passport verification, VAHAN/Sarathi, ECI EPIC lookup.'],
+                    ['Object storage', 'Encrypted, signed-URL access with retention and deletion policy.'],
+                    ['Sovereign inference', 'A self-hosted Gemini-class model inside the country boundary for air-gapped nodes.'],
+                    ['Role-based access', 'Analyst, supervisor and auditor roles with immutable audit export.'],
+                    ['Human-in-the-loop SLA', 'Reviewer assignment, escalation timers and outcome feedback into calibration.'],
+                  ].map(([title, detail]) => (
+                    <li key={title}>
+                      <FileText size={13} aria-hidden="true" />
+                      <span>
+                        <b style={{ fontWeight: 600 }}>{title}</b> — {detail}
+                      </span>
+                      <em>planned</em>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+
+              <p className="row" style={{ gap: 10 }}>
+                <Link className="btn ghost sm" href="/privacy">
+                  Privacy policy
+                </Link>
+                <Link className="btn ghost sm" href="/terms">
+                  Terms of use
+                </Link>
+                <a className="btn ghost sm" href="/api/health" target="_blank" rel="noreferrer">
+                  Capability report
+                </a>
+              </p>
+              <p className="section-label" style={{ letterSpacing: '0.1em' }}>
+                case coverage {ratio(metrics.resolved, metrics.total || 1)}% · {metrics.total} records
+              </p>
+            </>
+          )}
+        </div>
+      </main>
+    </div>
+  )
 }

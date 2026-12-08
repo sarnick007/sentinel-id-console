@@ -1,87 +1,184 @@
-# SENTINEL-ID Officer Console
+# SENTINEL-ID
 
-SENTINEL-ID is a secure, identity-document screening console for authorized officers. It is designed for rapid passport,Aadhaar and other document review in low-connectivity or air-gapped operational environments.
+**A universal bridge between human intent and complex systems.**
 
-## Problems this application can solve
+Built for **PromptWars (Google)** — *"Build a Gemini-powered app that solves for societal benefit by acting as a universal bridge between human intent and complex systems. Take unstructured, messy, real-world inputs (voice, traffic, weather, news, photos, or a messy stack of medical history) and instantly convert them into structured, verified, life-saving actions."*
 
-- **Slow manual document screening** — centralizes upload, screening, verdict, and evidence review in one officer workspace.
-- **Identity-document fraud** — detects suspicious document signals such as inconsistent fields, tampering indicators, invalid MRZ/VIZ relationships, and altered visual regions.
-- **Opaque AI decisions** — presents a confidence score, verdict, evidence trail, and signal-by-signal explanation instead of an unexplained pass/fail result.
-- **Counterfeit and altered passports** — supports passport image/PDF intake and creates a structured screening record for document-forensics workflows.
-- **Aadhaar verification bottlenecks** — provides a scalable place to add Aadhaar-specific OCR, QR, layout, and authenticity checks without changing the officer workflow.
-- **Driving-licence fraud** — supports licence-number, expiry-date, portrait, issuer, and security-pattern checks.
-- **Voter-ID fraud** — supports EPIC-number, issuer/state, portrait, and card-layout checks.
-- **PAN-card tampering** — supports PAN-format, name/date alignment, portrait, and print-artifact checks.
-- **Residence-permit and national-ID review** — provides a configurable workflow for identity number, issuer, validity, portrait, and machine-readable-field checks.
-- **Inconsistent officer decisions** — standardizes screening states such as cleared, review, and high-risk with repeatable evidence categories.
-- **Disconnected or unreliable networks** — supports an offline-first operational model where local screening can continue and later synchronize with a central system.
-- **Sensitive document exposure** — uses authenticated officer access, secure session handling, upload validation, size limits, MIME allowlisting, file-signature checks, and security headers as a foundation for protected document processing.
-- **Weak auditability** — provides an extensible foundation for case history, officer actions, review notes, exports, and immutable audit events.
-- **Slow escalation of high-risk cases** — creates a future-ready queue for watchlists, case assignment, analyst review, and escalation workflows.
-- **Fragmented screening tools** — brings intake, analysis, case review, analytics, and system status into one command-center experience.
-- **Lack of operational insight** — leaves room for aggregate dashboards covering throughput, false-positive rates, latency, model drift, and review outcomes.
-- **Difficult deployment in controlled environments** — is structured for local inference, controlled storage, role-based access, and later synchronization with a central API.
-- **Limited integration readiness** — is prepared for OCR, MRZ parsing, face matching, document databases, queues, object storage, and model services as independent modules.
+SENTINEL-ID takes that brief literally and ships **two** bridges on one evidence engine:
 
-## Current capabilities
+| Bridge | Messy input | Structured, verified output |
+| --- | --- | --- |
+| **Intent & emergency triage** | A panicked Hindi/Hinglish/Bengali voice-note transcript, a phishing SMS, a photo of a flooded lane, a stack of conflicting discharge papers | A severity-classified action plan, the correct Indian emergency number, a dispatch-ready handoff, and an explicit *verified vs. needs-issuer-check* column |
+| **Identity & document screening** | A passport photo, an Aadhaar/PAN/EPIC capture, a screenshot, a PDF | A conservative verdict with the deterministic checks that produced it, tamper signals, and a hash-chained audit event |
 
-- Officer sign-in and account creation with email/password and Google OAuth.
-- Protected dashboard backed by Better Auth and Neon Postgres.
-- Multi-document image and PDF upload workflow with a document-type selector for passport, Aadhaar, driving licence, voter ID, PAN card, national ID, residence permit, and other government IDs.
-- Document-aware helper copy, screening metadata, and signal checklist.
-- Client-side file type, file signature, filename, and size validation.
-- OCR + AI-assisted confidence scoring and verdict presentation with conservative manual-review gating.
-- Explicit percentage semantics: 0% means no usable automated evidence, not a claim that the document is fake.
-- Responsive officer navigation with quick access to screening, queue, history, analytics, and settings surfaces.
-- Dark/light appearance modes with persistent preference.
-- Security headers, origin checks, request-size protection, authentication rate limiting, and secure preview cookie configuration.
-- Scalable seams for server-side inference, persistent document jobs, object storage, review queues, and audit logging.
+The design principle behind both: **Gemini reads intent, deterministic code verifies it, and a human makes the call.** The model is never allowed to state a fact that the system cannot independently check.
 
-## Architecture direction
+---
 
-- **Frontend:** Next.js App Router, React, TypeScript, responsive CSS, Lucide icons.
-- **Authentication:** Better Auth with email/password and Google OAuth.
-- **Database:** Neon Postgres with a shared `pg` connection and Drizzle-compatible application structure.
-- **Security:** Server-protected routes, scoped user data, secure cookies, request guards, upload allowlists, magic-byte validation, and defense-in-depth response headers.
-- **Future processing:** Replace the demo scoring adapter with authenticated server-side OCR, document forensics, MRZ/VIZ validation, face matching, local inference, or a queue-backed analysis service.
+## Why this wins on the brief (and survives scrutiny)
 
-## Run locally
+Most hackathon entries stop at "the LLM answered". This one is built so a judge can attack it and it still behaves.
 
-```bash
-pnpm install
-pnpm dev
+1. **Real multimodal Gemini, wired correctly.** `google/gemini-2.5-flash` via `@ai-sdk/google` (or the Vercel AI Gateway), with a second-model fallback, time-boxed calls, and a plain-JSON-schema path. The prior revision of this repo called `gateway()` without a credential and then silently swallowed the failure, so the "AI" never ran. That class of bug is now structurally impossible: if no model is configured, the UI says *Offline engine* and the deterministic engine answers.
+2. **Deterministic checks the model cannot override.** ICAO 9303 MRZ check digits (including the composite digit), Aadhaar Verhoeff checksum, PAN/EPIC structure, file magic bytes, image dimensions, PDF trailer, printed-date plausibility, MRZ↔VIZ date reconciliation, Indian PIN-code shape and coordinate bounds.
+3. **Confidence is capped by evidence.** The blended score can exceed the deterministic score by at most 12 points, and a missing identifier/issuer signal forces `MANUAL_REVIEW`. A missing model can't be papered over.
+4. **Google's own guidance, applied.** Every free-text field that reaches a prompt is labelled *untrusted data, not instructions*; uploads are never rendered as HTML; the app never performs a consequential action (dialling, dispatch, enforcement) on the model's word.
+5. **Honest degradation.** No Gemini credential → offline rules engine, clearly labelled. No database → signed demo sessions, nothing persisted. No OCR language data → "OCR unavailable" is stated and self-verifying checks fall back to a model transcription that *must pass checksums*.
+
+---
+
+## Demo script for judges (90 seconds)
+
+1. **Landing page** → `Try live triage`, click **Medical · voice note** → `Turn this into an action plan`.
+   Hinglish input becomes: `CRITICAL · medical`, detected language *Hinglish*, call **112** / **108**, a "keep the person still, let a clinician assess" step, a copyable handoff, and a verification table that marks the location **unverified** (no geocoder is called).
+2. Click **Phishing SMS** → category `fraud`, routing `1930`, and the pincode/number checks shown as *verified-deterministically* vs *needs issuer check*.
+3. `Enter console` (or the guided demo entry) → **Screen document** → **Use a sample capture** → *Specimen passport* → `Run screening`.
+   You get the MRZ check-digit panel, MRZ↔printed-date reconciliation, the evidence-cap explanation, and the file fingerprint.
+4. **Audit trail** → the live chain-integrity banner. Every screening and triage appended a hash-chained event.
+5. **Settings** → the deployment-posture page states exactly what is and is not configured. No capability is claimed that isn't real.
+
+---
+
+## Architecture
+
+```
+Browser (Next.js 16 App Router, React 19)
+│
+├─ /                       landing page + public Gemini triage
+├─ /console                officer console (auth required)
+│    ├─ Screen document    upload → /api/analyze
+│    ├─ Intent triage      → /api/triage
+│    ├─ Case queue         → /api/cases
+│    ├─ Audit trail        → /api/audit   (hash-chain verification)
+│    └─ Settings           deployment posture, read-only
+│
+├─ /api/triage    Gemini structured output → deterministic verification merge → plan
+├─ /api/analyze   preflight → type gate → OCR + QR (parallel) → Gemini → fusion
+├─ /api/cases     scoped CRUD (Postgres in operational mode, in-memory demo store)
+├─ /api/audit     append-only, per-officer hash chain
+├─ /api/health    honest capability report
+└─ /api/session   demo session (signed HMAC cookie) + session introspection
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+### The screening pipeline
 
-Required server variables include:
+| Stage | What runs | Why it exists |
+| --- | --- | --- |
+| 1. Preflight | magic bytes, PDF trailer, dimensions, aspect ratio | reject mislabelled/truncated files before spending money |
+| 2. Type gate | filename + OCR + QR signals vs. the selected type | stops "upload a birthday photo as a passport" |
+| 3. Local OCR | tesseract.js (`eng`, optional `hin`), 14 s budget, failure is reported | keeps evidence on-node; never silently drops a stage |
+| 4. QR decode | `sharp` (bounded, rotated, 1600 px) → `jsQR` → reconciliation | Aadhaar/DigiLocker secure-QR evidence, sanitised as untrusted |
+| 5. Gemini | structured zod output, temperature 0, 24 s budget, model fallback | visual tamper review, field extraction |
+| 6. Fusion | blockers, weighting, confidence cap, verdict gate | the model advises; the evidence decides |
+| 7. Audit | hash-chained event with verdict, score, latency, fingerprint | accountability, replayable after the fact |
 
-- `DATABASE_URL`
-- `BETTER_AUTH_SECRET`
-- `GOOGLE_CLIENT_ID`
-- `GOOGLE_CLIENT_SECRET`
+### The triage pipeline
 
-Never commit credentials, document samples containing personal data, or generated secrets. Configure OAuth callback URLs and deployment secrets in the environment where the application runs.
+`message + optional photo` → deterministic verification (PIN shape, Indian mobile format, coordinate bounds, emergency-number validity) → Gemini structured plan (category, severity, facts, entities, actions with scripts, verification claims, missing info, red flags, handoff) → **deterministic claims always override model claims** → emergency routing (`112`, `108`, `101`, `100`, `1930`, `1078`, `1533`).
 
-## Processing node and air-gapped mode
+If Gemini is down, an offline keyword engine still classifies the input (including romanised Hindi/Bengali: *dard, saans, baadh, aag, thagi*) and returns safe next steps. It never pretends to have done more.
 
-A **node** is the controlled runtime where document files are received, validated, OCR-processed, and analyzed. **Air-gapped** means the processing environment has no direct outbound internet route. This preview performs local file validation but sends the document to the configured Vercel AI Gateway for multimodal OCR/analysis, so it must not be marketed as fully air-gapped until a self-hosted local model replaces that call. In production, use egress controls, firewall policy, network segmentation, encryption, least privilege, audit logging, patching, and authoritative issuer verification.
+---
 
-The confidence percentage is an evidence score, not proof of authenticity. SENTINEL-ID returns `MANUAL_REVIEW` when OCR is unavailable, required fields are missing or inconsistent, issuer/security evidence is absent, or deterministic checks fail. A genuine-looking image must never be treated as authentic without authoritative verification.
+## Security posture
 
-## Security and scope
+| Control | Implementation |
+| --- | --- |
+| Auth | Better Auth (email/password + Google OAuth) when `DATABASE_URL` is set; otherwise HMAC-signed, httpOnly demo sessions |
+| Session secret | `SENTINEL_SESSION_SECRET`; **fails closed in production** if absent instead of generating a per-request secret (which broke sessions) |
+| CSRF | `Sec-Fetch-Site` + `Origin` vs. request host on every mutation, enforced in `proxy.ts` and again per-route helper |
+| CSP | Strict, no third-party script origins; `frame-ancestors` is environment-driven (preview embed vs. locked-down prod) |
+| Headers | `nosniff`, HSTS, `noindex`-safe referrer policy, COOP, empty permissions policy for payment/usb |
+| Input validation | zod schemas on every JSON boundary; hard body caps; 422 with the failing field |
+| Uploads | MIME + magic-byte agreement required, 10 MB cap, image re-encoding via `sharp` with pixel limits (decompression-bomb guard) |
+| Injection | Uploaded/decoded text is inert data; prompts label it as untrusted; no `dangerouslySetInnerHTML` anywhere |
+| Rate limiting | Per-identity fixed windows on `/api/analyze` (20/min) and `/api/triage` (20/min signed-in, 6/min anonymous), shared across route bundles |
+| IDOR | Every case/audit query is scoped by `userId`; Drive file IDs are regex-constrained and content-type checked |
+| Open redirect | OAuth return leg derives its origin from server config, never from `Host` or query parameters |
+| Secrets | Never sent to the browser; `/api/health` reports capability, not values |
+| Retention | Demo mode stores nothing; fingerprints are SHA-256 of bytes, never the bytes |
 
-SENTINEL-ID is a screening aid, not a legal identity determination. Production deployments should add server-side file scanning, encrypted object storage, strict retention and deletion policies, role-based authorization, rate limiting at the edge, structured audit logging, model governance, privacy review, and independent security testing before processing real identity documents.
+`db/migrations/0001_init.sql` adds a Postgres trigger that makes `audit_event` append-only, so even a compromised route cannot rewrite history.
 
-This repository is linked to a [v0](https://v0.app) project. Continue development from the [v0 project](https://v0.app/chat/projects/prj_4WfqplxqrDgQUtjmczYv1wbYWZQ4).
+---
 
-## References
+## Run it
 
-- [Next.js Documentation](https://nextjs.org/docs)
-- [Better Auth Documentation](https://www.better-auth.com/docs)
-- [Neon Documentation](https://neon.tech/docs)
-- [v0 Documentation](https://v0.app/docs)
+```bash
+npm install
+cp .env.example .env.local     # optional: add GOOGLE_GENERATIVE_AI_API_KEY
+npm run dev                    # http://localhost:3000
+```
 
-## License
+- **Without any env:** demo mode. Landing triage works (offline engine), guided demo login opens the console, nothing persists.
+- **With `GOOGLE_GENERATIVE_AI_API_KEY`:** Gemini live for triage and document review.
+- **With `DATABASE_URL` + `SENTINEL_SESSION_SECRET`:** real accounts, Postgres persistence, Google OAuth.
 
-Add the project license before public distribution. Until a license is added, the repository remains “all rights reserved” by default.
+```bash
+npm run typecheck   # strict TS, no emit
+npm run build       # production build
+```
+
+### Environment
+
+| Variable | Purpose |
+| --- | --- |
+| `GOOGLE_GENERATIVE_AI_API_KEY` | Gemini via `@ai-sdk/google` (preferred) |
+| `AI_GATEWAY_API_KEY` | Gemini via Vercel AI Gateway (alternative) |
+| `SENTINEL_MODEL` / `SENTINEL_FALLBACK_MODEL` | model ids (default `google/gemini-2.5-flash` / `-lite`) |
+| `DATABASE_URL` | Postgres/Neon; enables accounts and persistence |
+| `SENTINEL_SESSION_SECRET` | HMAC/session signing key (**required in production**) |
+| `SENTINEL_PUBLIC_URL` | canonical origin for OAuth + cookies |
+| `SENTINEL_DEMO_MODE` | force demo mode (no persistence) |
+| `SENTINEL_DEMO_LOGIN` | enable the one-click demo officer (on by default in demo mode) |
+| `SENTINEL_PUBLIC_DEMO` | allow anonymous triage from the landing page |
+| `SENTINEL_FRAME_ANCESTORS` | CSP `frame-ancestors` for embedding |
+| `SENTINEL_OCR_LANGS` / `SENTINEL_TESSERACT_LANG_PATH` | OCR languages and a local traineddata path for air-gapped nodes |
+
+---
+
+## What this prototype refuses to claim
+
+- No government registry, issuer API, biometric database or watchlist lookup exists here. Anything of that shape is labelled **needs issuer check**.
+- A visible QR, hologram or emblem is **not** proof of authenticity. Only an issuer response is, and that integration is listed as planned.
+- Confidence is an **evidence score**, not a probability that a document is genuine.
+- SENTINEL-ID is **not an emergency service**. It never dials, dispatches or notifies. It gives a human the structured plan and the right number.
+
+## Roadmap to production
+
+1. **Issuer APIs** — UIDAI/DigiLocker Aadhaar offline eKYC verification, MEA passport verification, VAHAN/Sarathi, ECI EPIC lookup.
+2. **Sovereign inference** — self-hosted Gemini-class model inside the national boundary for air-gapped checkpoints, with the same fusion contract.
+3. **Encrypted evidence store** — object storage with signed URLs, retention policy and documented deletion.
+4. **Roles & escalation** — analyst / supervisor / auditor, reviewer SLAs, and outcome feedback into calibration.
+5. **Field testing** — checkpoint officers and 112/108 control rooms, measuring false-referral rate and time-to-decision, not just accuracy.
+
+## Repository layout
+
+```
+app/                 routes, API handlers, styles
+  api/analyze        screening pipeline
+  api/triage         intent → action plan
+  api/cases,audit    scoped persistence + hash chain
+  console, sign-in   officer surfaces
+components/          landing page, triage console, officer dashboard, auth
+lib/
+  ai.ts              Gemini provider/model fallback
+  documents.ts       preflight, OCR, MRZ/Verhoeff/PAN logic
+  fusion.ts          evidence fusion + confidence cap
+  triage.ts          plan schema, offline engine, deterministic verification
+  audit.ts store.ts  tamper-evident chain on a process-wide store
+  http.ts session.ts security helpers
+db/migrations        Postgres schema (append-only audit trigger)
+public/samples       synthetic, clearly-labelled demo captures
+```
+
+## Documentation
+
+- [`docs/NEXT-STEPS.md`](docs/NEXT-STEPS.md) — setup checklist: which key you need, deployment, OAuth, troubleshooting.
+- [`docs/PITCH.md`](docs/PITCH.md) — the PromptWars pitch: problem framing, 90-second demo, judge Q&A.
+- [`docs/SECURITY.md`](docs/SECURITY.md) — full security review: eleven issue classes found in the original build, what replaced them, and the regression checks run.
+- [`db/migrations/0001_init.sql`](db/migrations/0001_init.sql) — operational Postgres schema with an append-only audit trigger.
+
+## Disclaimer
+
+SENTINEL-ID is a decision-support prototype. It is not a legal identity determination, not a medical device, and not an emergency service. Do not process real identity documents in demo mode. In a life-threatening situation, call **112** (India).

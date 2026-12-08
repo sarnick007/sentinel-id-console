@@ -1,10 +1,16 @@
-import { headers } from 'next/headers'
-import { redirect } from 'next/navigation'
-import { auth } from '@/lib/auth'
-import { OfficerDashboard } from '@/components/officer-dashboard'
+import { LandingPage } from '@/components/landing-page'
+import { getSession } from '@/lib/session'
+import { runtimeConfig } from '@/lib/env'
+
+export const dynamic = 'force-dynamic'
+
+export const metadata = {
+  title: 'SENTINEL-ID · A universal bridge from human intent to verified action',
+  description:
+    'Gemini-powered triage and evidence-first document screening. Messy real-world input becomes a structured, verified, life-saving action plan. Decision support for humans, never an autonomous verdict.',
+}
 
 export default async function Home() {
-  const session = await auth.api.getSession({ headers: await headers() })
-  if (!session?.user) redirect('/sign-in')
-  return <OfficerDashboard user={session.user} />
+  const session = await getSession()
+  return <LandingPage signedIn={Boolean(session)} demoLoginEnabled={runtimeConfig().allowDemoLogin} />
 }
