@@ -313,12 +313,17 @@ export function validateMrzCheckDigits(text: string): MrzResult {
   const candidates: string[] = []
   for (const line of cleaned) {
     if (line.startsWith('P<')) continue
+    // Sliding windows only exist so OCR that merged or split lines still has a
+    // chance; the *candidate* must be the full 44-character line, because the
+    // composite digit lives at index 43 and a shorter window would compare the
+    // computed digit against whatever character happens to sit at index 42.
     for (let offset = 0; offset + 44 <= line.length; offset += 1) {
       const window = line.slice(offset, offset + 44)
       // Line 2 landmarks: document number + check digit, three-letter issuer,
       // date of birth + check digit, sex, expiry + check digit.
       if (!isDigit(window[9]) || !isDigit(window[19]) || !isDigit(window[27])) continue
       if (!/^[A-Z<]{3}$/.test(window.slice(10, 13))) continue
+      if (!isDigit(window[43])) continue
       candidates.push(window)
     }
   }
@@ -522,9 +527,16 @@ export function parseDocumentType(value: unknown): DocumentType {
   return result.success ? result.data : 'other'
 }
 
+/**
+ * Deterministic verdict from an evidence score.
+ *
+ * Note the ceiling: this function can never return GENUINE. GENUINE requires the
+ * fusion stage to have a passing identifier check *and* an agreeing model, so a
+ * score alone can only ever produce "good enough to proceed" or "look closer".
+ */
 export function verdictFromScore(score: number, blocked: boolean): Verdict {
   if (blocked) return 'MANUAL_REVIEW'
-  if (score >= 80) return 'MANUAL_REVIEW'
+  if (score < 35) return 'LIKELY_FAKE'
   return 'MANUAL_REVIEW'
 }
 

@@ -18,6 +18,7 @@ export default async function SignInPage() {
     <AuthForm
       mode="sign-in"
       accountsEnabled={config.databaseConfigured && !config.sessionSecretEphemeral}
+      oauthEnabled={config.googleOAuth && config.databaseConfigured && !config.sessionSecretEphemeral}
       demoEnabled={config.allowDemoLogin}
     />
   )

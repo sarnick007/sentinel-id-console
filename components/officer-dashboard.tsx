@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
+import { ReasoningPanel } from '@/components/reasoning-panel'
 import {
   Activity,
   AlertTriangle,
@@ -397,11 +398,11 @@ export function OfficerDashboard({
             onClick={() => setRailOpen(false)}
             aria-label="Close navigation"
           >
-            <X size={15} />
+            <X size={15} aria-hidden="true" />
           </button>
         </div>
 
-        <nav className="rail-nav">
+        <nav className="rail-nav" aria-label="Workspace sections">
           {NAV.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -684,6 +685,10 @@ export function OfficerDashboard({
                       </p>
                     </div>
                   )}
+
+                  <div style={{ marginTop: 16 }}>
+                    <ReasoningPanel result={result} />
+                  </div>
 
                   {result.forensics && (
                     <div className="pane-card" style={{ marginTop: 16 }}>

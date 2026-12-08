@@ -124,36 +124,102 @@ Full setup, deployment, OAuth and troubleshooting: [`docs/NEXT-STEPS.md`](docs/N
 
 ```bash
 npm run typecheck && npm run build
-npm run test:forensics     # 19 parser assertions, no server needed
+npm run test:unit          # 90 assertions, no server, ~2s (Vitest)
+npm run test:forensics     # 19 parser-conformance assertions (tsx)
 npm start -- --port 3400 & # then, in another shell:
-npm test                   # 87 end-to-end assertions against the live server
+npm run test:e2e           # 103 end-to-end assertions against the live server
 ```
+
+`npm test` runs the unit suite; `npm run test:e2e` runs the live-server suite
+(they are separate on purpose — one must be runnable in 2 seconds on every save,
+the other proves the deployed behaviour).
+
+**What the 90 unit tests cover** (`tests/`):
+
+| File | Proves |
+| --- | --- |
+| `validation.test.ts` | Magic-byte sniffing rejects a renamed script, GIF, SVG, ZIP; 10 MB cap; preflight flags a truncated PDF and a crop; Aadhaar Verhoeff and ICAO 9303 MRZ check digits (with a generated, checksum-correct MRZ) |
+| `forensics.test.ts` | EXIF/PNG editor signatures, appended payloads, PDF revision escalation to the strongest band, polyglots, screen geometry, duplicate and near-duplicate reuse scoped per workspace, and the plain-language translation never claiming authenticity |
+| `fusion.test.ts` | The evidence ceiling: a model cannot reach GENUINE past a failed identifier check, a strong forensic band caps confidence at 30, two high signals force *do not accept* with no model at all, and degradation is reported rather than hidden |
+| `model-contract.test.ts` | Structured-output parsing rejects out-of-enum verdicts, out-of-range confidence, unbounded field lists and oversized strings; provider failures are classified (auth/quota/model/region/network/timeout) without leaking key material |
+| `vision.test.ts` | The Cloud Vision adapter returns text or `null` — never throws — on every failure path, and sends nothing identifying |
+| `accessibility.test.ts` | Every icon-only button has an accessible name, the upload zone and radiogroup are labelled, the reasoning panel is a proper disclosure, focus rings exist, reduced-motion is honoured |
 
 CI (`.github/workflows/ci.yml`) runs two jobs with **no external credentials**:
 
-- `verify` — typecheck, build, boot, health, triage, 401 on `/api/cases`, 403 on
-  cross-site demo login.
+- `verify` — typecheck, **unit tests**, build, boot, health, triage, 401 on
+  `/api/cases`, 403 on cross-site demo login.
 - `demo_workspace` — provision a workspace, issue an API key, triage over Bearer
   auth, 401 on an invalid key, force the free plan and assert the billing gate
-  returns **402** (not 500), 403 on a cross-site plan change, and grep every public
-  page for vendor or marketing leakage.
+  returns **402** (not 500), 403 on a cross-site plan change, run the full
+  **103-assertion edge-case suite**, and grep every public page for vendor leakage.
 
 ---
 
 ## Layout
 
 ```
-app/                   routes (marketing, pricing, auth, console, api/*)
-components/            landing-page, triage-console, officer-dashboard,
-                       billing-console, site-header/footer, theme
-lib/                   plans (catalogue), workspace (metering, keys, gates),
-                       workspace-view (read model), ai, fusion, triage,
-                       documents, audit, session, http, rate-limit, store
-db/migrations/         0001_init.sql (operational schema)
-docs/                  PITCH, SECURITY, SAAS, BUSINESS, NEXT-STEPS
+app/                       routes; api/analyze (+ /layman, /sample), capabilities,
+                           workspace, triage, health, audit, cases, session, auth
+components/                document-check (citizen flow), reasoning-panel,
+                           officer-dashboard, triage-console, billing-console,
+                           landing-page, site-header/footer, theme
+lib/
+  ├─ forensics.ts          file-level forgery parsers + report + layman translation
+  ├─ fusion.ts             the evidence ceiling (model advises, evidence decides)
+  ├─ ai.ts                 provider-agnostic structured generation + failure signals
+  ├─ documents.ts          validation, OCR, deterministic Indian-ID checks
+  ├─ workspace.ts          metering, API keys, plan gates, guest workspaces
+  ├─ plans.ts              India/INR catalogue
+  ├─ tiers.ts              simple / officer / expert copy (bilingual)
+  ├─ services/vision.ts    Google Cloud Vision OCR adapter (optional)
+  ├─ services/samples.ts   one-click sample cases, generated in code
+  └─ client/image-prep.ts  in-browser downscale before upload
+tests/                     90 Vitest assertions (unit, no server)
+scripts/                   edge-cases.mjs (103 live), forensics-selftest,
+                           fixtures.mjs (synthetic documents)
+db/migrations/             0001_init.sql (operational schema)
+docs/                      PITCH, SECURITY, SAAS, BUSINESS, DEMO-SCRIPT, NEXT-STEPS
 ```
 
+### Data flow for one screening
+
+1. **Browser** validates type/size, downscales to ~2000px, posts multipart.
+2. **Route** re-validates into a real screening contract, enforces quota and the
+   per-IP rate limit *before* any paid call.
+3. **Preflight** sniffs magic bytes, reads dimensions, rejects a type mismatch.
+4. **OCR** runs on-node (Tesseract) and — when configured — Cloud Vision in
+   parallel; the better read wins and the winner is reported.
+5. **File forensics** run on the raw bytes: editors, revisions, polyglots,
+   duplicates. Deterministic, synchronous, no model.
+6. **Assist model** optionally reviews the visual evidence; it can add at most
+   12 points of confidence and can never create a GENUINE verdict alone.
+7. **Fusion** applies the ceiling, produces the verdict, risk and reasons.
+8. **Response** carries the evidence, the plain-language card, a
+   "how this was decided" trail and `humanDecisionRequired: true`.
+
 ---
+
+## Google Cloud / Google Workspace integration
+
+Three integrations, each optional, each reported honestly by
+`GET /api/capabilities` and `/api/health` so the UI never implies a stage ran
+that this deployment cannot run.
+
+| Integration | What it does | Credential | Without it |
+| --- | --- | --- | --- |
+| **Gemini (assist model)** | Visual review of the document, structured JSON output via a schema; transcription fallback when local OCR is weak | `GOOGLE_GENERATIVE_AI_API_KEY` | Deterministic + forensic pipeline only; every result says so |
+| **Cloud Vision OCR** | `DOCUMENT_TEXT_DETECTION` in parallel with on-node OCR; the better read wins, with Indian-language hints | `GOOGLE_VISION_API_KEY` | On-node Tesseract only |
+| **Google OAuth** | "Continue with Google" on sign-in/up, session verified server-side on every API route | `GOOGLE_CLIENT_ID` + `SECRET` (+ Postgres) | Email sign-in, or the one-click demo workspace |
+
+Everything is designed to be **removable**: with no Google credential at all the
+product still screens documents and triages intent, and the interface states what
+did not run. That is why the demo is credible without a billing account, and why
+no vendor name appears on a public page.
+
+The model is asked for structured output (`Output.object` with a Zod schema and
+the JSON-schema response mode), so a hallucinated shape is rejected before it
+reaches fusion — see `tests/model-contract.test.ts`.
 
 ## Limits this prototype is honest about
 
@@ -165,3 +231,9 @@ docs/                  PITCH, SECURITY, SAAS, BUSINESS, NEXT-STEPS
 - Demo state is per process; multi-instance deployments need Postgres.
 - Output is decision support. It is never a legal identity determination, and a
   human remains accountable for every action.
+- File forensics prove what happened *to a file*. A skilled physical forgery
+  photographed cleanly is outside what any byte-level check can establish, and
+  the UI says so next to the verdict.
+- Known follow-up: the ZIP half of the polyglot probe matches the literal `PK`
+  pair anywhere in a file, so prose containing "PK" can raise it. It never fails a
+  document on its own (no severity), but it should be anchored to a chunk boundary.

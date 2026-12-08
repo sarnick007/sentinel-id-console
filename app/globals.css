@@ -4093,3 +4093,238 @@ html {
     animation: none;
   }
 }
+
+/* =========================================================== reasoning panel */
+
+.reasoning {
+  padding: 0;
+  overflow: hidden;
+}
+
+.reasoning-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 15px 16px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.reasoning-toggle:hover {
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
+}
+
+.reasoning-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.reasoning-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.reasoning-heading strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.reasoning-heading small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.reasoning-toggle svg.flip {
+  transform: rotate(180deg);
+}
+
+.reasoning-body {
+  padding: 4px 16px 16px;
+  display: grid;
+  gap: 14px;
+  animation: sentinel-fade var(--t-mid) var(--ease) both;
+}
+
+.reasoning-stage {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+
+.reasoning-stage h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.reasoning-stage p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+
+.reasoning-step {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.reasoning-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.reasoning-list li {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink-soft);
+  padding-left: 10px;
+  border-left: 2px solid var(--line);
+}
+
+.reasoning-note {
+  margin-top: 8px !important;
+  font-size: 11.5px !important;
+  color: var(--muted) !important;
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.reasoning-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.sev-chip {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.sev-chip.high {
+  color: var(--danger, #e5484d);
+  border-color: color-mix(in srgb, var(--danger, #e5484d) 45%, transparent);
+}
+
+.sev-chip.medium {
+  color: var(--warn, #e8a33d);
+  border-color: color-mix(in srgb, var(--warn, #e8a33d) 45%, transparent);
+}
+
+/* ========================================================= sample case strip */
+
+.sample-strip {
+  margin: 16px 0 12px;
+}
+
+.sample-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.sample-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  color: var(--ink-soft);
+  font-size: 12px;
+  cursor: pointer;
+  transition: transform var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.sample-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--ink) 30%, var(--line));
+}
+
+.sample-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.sample-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.sample-btn.ok svg {
+  color: var(--ok, #3fb950);
+}
+
+.sample-btn.warn svg {
+  color: var(--warn, #e8a33d);
+}
+
+.sample-btn.danger svg {
+  color: var(--danger, #e5484d);
+}
+
+.capability-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+/* OAuth button: keeps the Google mark inline, no external asset under the strict CSP. */
+.oauth-google {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reasoning-body {
+    animation: none;
+  }
+}

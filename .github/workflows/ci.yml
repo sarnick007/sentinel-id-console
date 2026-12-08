@@ -21,6 +21,8 @@ jobs:
       - run: npm ci
       - name: Type safety
         run: npm run typecheck
+      - name: Unit tests (validation, forensics, fusion, model contract, vision, a11y)
+        run: npm run test:unit
       - name: Production build
         run: npm run build
       - name: Smoke test (demo mode boots and answers)
@@ -79,7 +81,7 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/jar.txt -X POST http://127.0.0.1:3200/api/workspace/plan \
             -H 'Content-Type: application/json' -H 'Sec-Fetch-Site: cross-site' -d '{"plan":"standard"}')" = "403"
           kill "$(cat /tmp/ws.pid)"
-      - name: Edge-case suite (87 assertions)
+      - name: Edge-case suite (103 assertions)
         run: |
           sleep 2; kill "$(cat /tmp/ws.pid)" 2>/dev/null || true
           npm start -- --port 3400 & echo $! > /tmp/edge.pid
@@ -89,7 +91,7 @@ jobs:
           done
           SENTINEL_TEST_BASE=http://127.0.0.1:3400 node scripts/edge-cases.mjs
           kill "$(cat /tmp/edge.pid)"
-      - name: Forensic parser self-test
+      - name: Forensic self-test (parser conformance)
         run: npm run test:forensics
       - name: Public surface stays vendor-neutral
         run: |

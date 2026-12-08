@@ -148,6 +148,7 @@ async function main() {
   check('layman card states its limits', (anonBody?.layman?.cannotTell ?? []).length >= 2)
   check('forensics block present', Boolean(anonBody?.forensics?.checks?.length))
   check('screening always requires a human', anonBody?.humanDecisionRequired === true)
+  check('the OCR engine used is reported', typeof anonBody?.ocr?.engine === 'string')
 
   section('Forgery detection — edited files are caught')
   const forgedExif = await fetch(`${BASE}/api/analyze/layman`, {
@@ -432,6 +433,51 @@ async function main() {
   check('injection input still gets a safe plan', Array.isArray(injectionBody?.plan?.actions))
 
   /* ------------------------------------------------------------ the rest */
+  section('Deployment capability report and one-click samples')
+  const capabilities = await fetch(`${BASE}/api/capabilities`)
+  const capabilityBody = await json(capabilities)
+  check('capabilities endpoint answers', capabilities.status === 200)
+  check('capabilities states file forensics is available', capabilityBody?.fileForensics === true)
+  check('capabilities says whether the model ran', typeof capabilityBody?.assistModel === 'boolean')
+  check('capabilities explains itself in one sentence', (capabilityBody?.summary ?? '').length > 40)
+  check(
+    'capabilities leaks no model id or vendor',
+    !/gemini|google-generative|google\/|vertex/i.test(JSON.stringify(capabilityBody)),
+  )
+
+  const sampleList = await json(await fetch(`${BASE}/api/analyze/sample`))
+  check('three sample cases are offered', (sampleList?.samples ?? []).length === 3)
+  check(
+    'every sample declares its expected outcome',
+    (sampleList?.samples ?? []).every((sample) => ['clean', 'review', 'forgery'].includes(sample.expectation)),
+  )
+
+  // The samples are the alignment proof: each one must land on the outcome it promises.
+  for (const expected of ['clean', 'review', 'forgery']) {
+    const sample = (sampleList?.samples ?? []).find((entry) => entry.expectation === expected)
+    const response = await fetch(`${BASE}/api/analyze/sample`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...anonHeaders() },
+      body: JSON.stringify({ id: sample.id }),
+    })
+    const body = await json(response)
+    const band = body?.forensics?.band
+    const actual = band === 'strong' ? 'forgery' : band === 'review' ? 'review' : 'clean'
+    check(
+      `sample "${sample.id}" lands on its declared outcome`,
+      actual === expected,
+      `${expected} → band ${band}, verdict ${body?.layman?.verdict}`,
+    )
+    check(`sample "${sample.id}" carries a reasoning trail`, (body?.forensics?.checks ?? []).length > 0)
+  }
+
+  const unknownSample = await fetch(`${BASE}/api/analyze/sample`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...anonHeaders() },
+    body: JSON.stringify({ id: 'not-a-sample' }),
+  })
+  check('unknown sample rejected with 404', unknownSample.status === 404, `HTTP ${unknownSample.status}`)
+
   section('Security headers and route contracts')
   const home = await fetch(`${BASE}/`)
   check('CSP is present', Boolean(home.headers.get('content-security-policy')))
