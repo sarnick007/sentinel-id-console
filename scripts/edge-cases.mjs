@@ -116,6 +116,8 @@ async function main() {
   }
   const sitemap = await fetch(`${BASE}/sitemap.xml`)
   check('sitemap is served', sitemap.status === 200)
+  const sitemapXml = await sitemap.text()
+  check('sitemap lists the public checker', sitemapXml.includes('/check'))
 
   /* ---------------------------------------------------------- pricing */
   section('India pricing catalogue')

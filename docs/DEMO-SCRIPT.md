@@ -40,6 +40,11 @@ Generate the fixture files once (forged and clean, both tiny):
 node scripts/fixtures.mjs
 ```
 
+That writes `clean-photo.jpg`, `forged-exif.jpg`, `template-flat.jpg`,
+`edited-certificate.pdf` and `clean-certificate.pdf` into `scripts/fixtures/`.
+The folder is git-ignored and every file is synthesised — no real identity
+document is ever used.
+
 ---
 
 ## The 3-minute cut (for a walkthrough call)
@@ -56,7 +61,7 @@ Scroll **once**, slowly, to the citizen band. Stop.
 
 ### 0:25 — The citizen check (`/check`)
 
-Navigate to `/check`. Choose **Aadhaar**. Upload `forged-aadhaar.jpg` from the fixtures.
+Navigate to `/check`. Choose **Aadhaar**. Upload `forged-exif.jpg` from the fixtures.
 
 > "A normal person. No training. They upload a photo."
 
