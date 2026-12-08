@@ -15,17 +15,21 @@ import {
   LogOut,
   Menu,
   RefreshCw,
+  CreditCard,
   Route,
   ScanLine,
   Settings,
   ShieldCheck,
   ShieldQuestion,
   UploadCloud,
+  UserCog,
   X,
   XCircle,
 } from 'lucide-react'
 import { authClient } from '@/lib/auth-client'
 import { TriageConsole } from '@/components/triage-console'
+import { BillingConsole } from '@/components/billing-console'
+import type { WorkspaceSnapshot } from '@/lib/workspace-view'
 import { ThemeToggle } from '@/components/theme-toggle'
 import type {
   AuditRecord,
@@ -39,7 +43,7 @@ import type {
 const MAX_UPLOAD = 10 * 1024 * 1024
 const ALLOWED = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf'])
 
-type View = 'screen' | 'triage' | 'queue' | 'audit' | 'settings'
+type View = 'screen' | 'triage' | 'queue' | 'audit' | 'billing' | 'team' | 'settings'
 
 type DocumentMeta = { label: string; short: string; helper: string; signals: string[] }
 
@@ -121,6 +125,8 @@ const NAV: Array<{ id: View; label: string; icon: typeof ScanLine }> = [
   { id: 'triage', label: 'Intent triage', icon: Route },
   { id: 'queue', label: 'Case queue', icon: ClipboardList },
   { id: 'audit', label: 'Audit trail', icon: History },
+  { id: 'billing', label: 'Billing & usage', icon: CreditCard },
+  { id: 'team', label: 'Team & API', icon: UserCog },
   { id: 'settings', label: 'Settings', icon: Settings },
 ]
 
@@ -148,7 +154,15 @@ function ratio(a: number, b: number) {
   return Math.round((a / b) * 100)
 }
 
-export function OfficerDashboard({ user, deployment }: { user: SessionInfo; deployment: DeploymentInfo }) {
+export function OfficerDashboard({
+  user,
+  deployment,
+  workspace,
+}: {
+  user: SessionInfo
+  deployment: DeploymentInfo
+  workspace: WorkspaceSnapshot
+}) {
   const [view, setView] = useState<View>('screen')
   const [railOpen, setRailOpen] = useState(false)
 
@@ -372,9 +386,9 @@ export function OfficerDashboard({ user, deployment }: { user: SessionInfo; depl
             <ShieldCheck size={16} />
           </span>
           <div>
-            <b style={{ fontSize: 13, letterSpacing: '0.02em' }}>SENTINEL-ID</b>
+            <b style={{ fontSize: 13, letterSpacing: '0.02em' }}>{workspace.workspace.name}</b>
             <small style={{ display: 'block', fontSize: 9, letterSpacing: '0.14em', color: 'var(--muted)' }}>
-              OFFICER CONSOLE
+              {workspace.workspace.planName.toUpperCase()} · SENTINEL-ID
             </small>
           </div>
           <button
@@ -416,10 +430,13 @@ export function OfficerDashboard({ user, deployment }: { user: SessionInfo; depl
               {deployment.mode === 'demo' ? 'DEMO MODE' : 'OPERATIONAL'}
             </span>
             <span>
-              MODEL <strong>{aiReady ? 'GEMINI LIVE' : 'OFFLINE ENGINE'}</strong>
+              MODEL <strong>{aiReady ? 'ASSIST MODEL LIVE' : 'OFFLINE ENGINE'}</strong>
             </span>
             <span>
               STORAGE <strong>{deployment.databaseConfigured ? 'POSTGRES' : 'IN MEMORY'}</strong>
+            </span>
+            <span>
+              PLAN <strong>{workspace.workspace.planName.toUpperCase()}</strong>
             </span>
           </div>
           <div className="rail-user">
@@ -451,15 +468,24 @@ export function OfficerDashboard({ user, deployment }: { user: SessionInfo; depl
               {view === 'triage' && 'Intent triage'}
               {view === 'queue' && 'Case queue'}
               {view === 'audit' && 'Audit trail'}
+              {view === 'billing' && 'Billing & usage'}
+              {view === 'team' && 'Team & API'}
               {view === 'settings' && 'Settings'}
             </h1>
           </div>
           <div className="top-actions">
             <span
               className={`chip ${aiReady ? 'accent' : 'warn'}`}
-              title={aiReady ? 'Gemini is configured on this deployment' : 'No Gemini credential — deterministic engine only'}
+              title={aiReady ? 'An assist model is configured on this deployment' : 'No assist-model credential — deterministic engine only'}
             >
-              <Activity size={11} /> {aiReady ? 'Gemini live' : 'Offline engine'}
+              <Activity size={11} /> {aiReady ? 'Assist model live' : 'Offline engine'}
+            </span>
+            <span
+              className={`chip ${workspace.quotas.exceeded ? 'danger' : workspace.quotas.warning ? 'warn' : ''}`}
+              title="Plan allowance used this billing period"
+            >
+              <CreditCard size={11} /> {workspace.workspace.planName}
+              {workspace.quotas.exceeded ? ' · limit reached' : workspace.quotas.warning ? ' · near limit' : ''}
             </span>
             <ThemeToggle compact />
           </div>
@@ -473,12 +499,12 @@ export function OfficerDashboard({ user, deployment }: { user: SessionInfo; depl
           )}
 
           {view === 'screen' && (
-            <>
+            <div className="pane" key="view-screen">
               <div className="page-intro">
                 <span className="eyebrow">Evidence-first screening</span>
                 <h2>Turn a document photo into a defensible review.</h2>
                 <p>
-                  Deterministic checks run first; Gemini reviews the visual evidence second; the fusion stage refuses to
+                  Deterministic checks run first; the assist model reviews the visual evidence second; the fusion stage refuses to
                   claim more than the evidence supports. Uploads are processed in memory and discarded with the response.
                 </p>
               </div>
@@ -625,7 +651,7 @@ export function OfficerDashboard({ user, deployment }: { user: SessionInfo; depl
               </div>
 
               {result && (
-                <section className="card card-pad" aria-live="polite">
+                <section className="card card-pad pane" aria-live="polite">
                   <div className="verdict-head">
                     <div
                       className="score-ring"
@@ -649,6 +675,55 @@ export function OfficerDashboard({ user, deployment }: { user: SessionInfo; depl
                       <p>{result.summary}</p>
                     </div>
                   </div>
+
+                  {result.layman && (
+                    <div className="layman-strip pane-card" style={{ marginTop: 4 }}>
+                      <h4>{result.layman.headline}</h4>
+                      <p>
+                        <b>Next step:</b> {result.layman.nextStep}
+                      </p>
+                    </div>
+                  )}
+
+                  {result.forensics && (
+                    <div className="pane-card" style={{ marginTop: 16 }}>
+                      <div className="forensic-head">
+                        <div>
+                          <span className="section-label">File forensics · model-independent</span>
+                          <h4 style={{ margin: '4px 0 0', fontSize: 14 }}>
+                            {result.forensics.techniques.length
+                              ? result.forensics.techniques.join(' · ')
+                              : 'No forgery technique detected'}
+                          </h4>
+                        </div>
+                        <span className={`forensic-band ${result.forensics.band}`}>
+                          {result.forensics.band === 'clean'
+                            ? 'clean'
+                            : result.forensics.band === 'review'
+                              ? 'needs review'
+                              : 'strong signal'}{' '}
+                          · {result.forensics.score}%
+                        </span>
+                      </div>
+                      <div className="forensic-grid" style={{ marginTop: 12 }}>
+                        {result.forensics.checks
+                          .filter((check) => check.outcome !== 'info')
+                          .slice(0, 8)
+                          .map((check) => (
+                            <div className={`forensic-tile ${check.outcome}`} key={check.id}>
+                              <b>{check.label}</b>
+                              <span title={check.detail}>{check.detail}</span>
+                            </div>
+                          ))}
+                      </div>
+                      <p className="muted" style={{ fontSize: 11.5, marginTop: 10, lineHeight: 1.55 }}>
+                        {result.forensics.summary}
+                        {result.forensics.duplicate.exact || result.forensics.duplicate.near
+                          ? ` · This workspace has seen ${result.forensics.duplicate.seen} files; a duplicate was detected.`
+                          : ''}
+                      </p>
+                    </div>
+                  )}
 
                   <hr className="rule" />
 
@@ -814,15 +889,15 @@ export function OfficerDashboard({ user, deployment }: { user: SessionInfo; depl
                 </div>
                 <div className="metric">
                   <span>Model</span>
-                  <strong style={{ fontSize: 17 }}>{aiReady ? 'Gemini 2.5' : 'Offline'}</strong>
+                  <strong style={{ fontSize: 17 }}>{aiReady ? 'Assist model' : 'Offline'}</strong>
                   <small>{aiReady ? 'Deterministic fusion on' : 'No credential configured'}</small>
                 </div>
               </div>
-            </>
+            </div>
           )}
 
           {view === 'triage' && (
-            <>
+            <div className="pane" key="view-triage">
               <div className="page-intro">
                 <span className="eyebrow">The universal bridge</span>
                 <h2>Messy input in. Verified action plan out.</h2>
@@ -833,11 +908,11 @@ export function OfficerDashboard({ user, deployment }: { user: SessionInfo; depl
                 </p>
               </div>
               <TriageConsole anonymous={false} />
-            </>
+            </div>
           )}
 
           {view === 'queue' && (
-            <>
+            <div className="pane" key="view-queue">
               <div className="page-intro">
                 <span className="eyebrow">Case management</span>
                 <h2>Review queue</h2>
@@ -904,11 +979,11 @@ export function OfficerDashboard({ user, deployment }: { user: SessionInfo; depl
                   <p className="empty">No cases yet. Completed screenings appear here automatically.</p>
                 )}
               </section>
-            </>
+            </div>
           )}
 
           {view === 'audit' && (
-            <>
+            <div className="pane" key="view-audit">
               <div className="page-intro">
                 <span className="eyebrow">Accountability</span>
                 <h2>Tamper-evident audit trail</h2>
@@ -961,11 +1036,39 @@ export function OfficerDashboard({ user, deployment }: { user: SessionInfo; depl
                   <p className="empty">No audit events yet. Run a screening or triage to populate the chain.</p>
                 )}
               </section>
-            </>
+            </div>
+          )}
+
+          {view === 'billing' && (
+            <div className="pane" key="view-billing">
+              <div className="page-intro">
+                <span className="eyebrow">Commercial</span>
+                <h2>Plan, usage and invoice destination</h2>
+                <p>
+                  The same counters gate the API, so what you see here is what a caller receives. Nothing is silently
+                  throttled: an exhausted allowance returns an explicit 402 with the limit named.
+                </p>
+              </div>
+              <BillingConsole initial={workspace as never} />
+            </div>
+          )}
+
+          {view === 'team' && (
+            <div className="pane" key="view-team">
+              <div className="page-intro">
+                <span className="eyebrow">Administration</span>
+                <h2>People and integrations</h2>
+                <p>
+                  Invite reviewers, release seats and issue scoped API keys for the systems that already hold your queue.
+                  Every change is appended to the same audit ledger as a decision.
+                </p>
+              </div>
+              <BillingConsole initial={workspace as never} />
+            </div>
           )}
 
           {view === 'settings' && (
-            <>
+            <div className="pane" key="view-settings">
               <div className="page-intro">
                 <span className="eyebrow">Configuration</span>
                 <h2>Deployment posture</h2>
@@ -981,12 +1084,16 @@ export function OfficerDashboard({ user, deployment }: { user: SessionInfo; depl
                     </div>
                   </div>
                   <dl className="kv">
+                    <dt>Workspace</dt>
+                    <dd>
+                      {workspace.workspace.name} · {workspace.workspace.planName} plan
+                    </dd>
                     <dt>Mode</dt>
                     <dd>{deployment.mode === 'demo' ? 'Demo — no persistence' : 'Operational'}</dd>
                     <dt>Database</dt>
                     <dd>{deployment.databaseConfigured ? 'Postgres configured' : 'Not configured — in-memory demo store'}</dd>
-                    <dt>Gemini</dt>
-                    <dd>{deployment.aiConfigured ? 'Credential present — Gemini live' : 'No credential — deterministic engine only'}</dd>
+                    <dt>Assist model</dt>
+                    <dd>{deployment.aiConfigured ? 'Credential present — assist model live' : 'No credential — deterministic engine only'}</dd>
                     <dt>Model chain</dt>
                     <dd className="mono" style={{ fontSize: 11.5 }}>
                       {deployment.aiConfigured ? 'see /api/health for the resolved attempt order' : 'n/a'}
@@ -1061,7 +1168,7 @@ export function OfficerDashboard({ user, deployment }: { user: SessionInfo; depl
                   {[
                     ['Issuer APIs', 'UIDAI/DigiLocker, MEA passport verification, VAHAN/Sarathi, ECI EPIC lookup.'],
                     ['Object storage', 'Encrypted, signed-URL access with retention and deletion policy.'],
-                    ['Sovereign inference', 'A self-hosted Gemini-class model inside the country boundary for air-gapped nodes.'],
+                    ['Sovereign inference', 'A self-hosted frontier-class model inside the country boundary for air-gapped nodes.'],
                     ['Role-based access', 'Analyst, supervisor and auditor roles with immutable audit export.'],
                     ['Human-in-the-loop SLA', 'Reviewer assignment, escalation timers and outcome feedback into calibration.'],
                   ].map(([title, detail]) => (
@@ -1090,7 +1197,7 @@ export function OfficerDashboard({ user, deployment }: { user: SessionInfo; depl
               <p className="section-label" style={{ letterSpacing: '0.1em' }}>
                 case coverage {ratio(metrics.resolved, metrics.total || 1)}% · {metrics.total} records
               </p>
-            </>
+            </div>
           )}
         </div>
       </main>

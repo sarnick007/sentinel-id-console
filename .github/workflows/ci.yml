@@ -39,3 +39,68 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/api/cases)" = "401"
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3100/api/session/demo -H 'Sec-Fetch-Site: cross-site')" = "403"
           kill "$(cat /tmp/sentinel.pid)"
+  demo_workspace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: verify
+    env:
+      SENTINEL_DEMO_MODE: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Commercial surface (workspace, keys, quota, CSRF)
+        run: |
+          npm start -- --port 3200 & echo $! > /tmp/ws.pid
+          for i in $(seq 1 40); do
+            curl -fsS http://127.0.0.1:3200/api/health > /dev/null && break
+            sleep 1
+          done
+          curl -sS -c /tmp/jar.txt -X POST http://127.0.0.1:3200/api/session/demo | grep -q '"session"'
+          curl -fsS -b /tmp/jar.txt http://127.0.0.1:3200/api/workspace > /tmp/ws.json
+          grep -q '"quotas"' /tmp/ws.json
+          TOKEN=$(curl -sS -b /tmp/jar.txt -X POST http://127.0.0.1:3200/api/workspace/keys \
+            -H 'Content-Type: application/json' -H 'Origin: http://127.0.0.1:3200' \
+            -d '{"name":"ci","scopes":["screen","triage"]}' | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+          test -n "$TOKEN"
+          curl -fsS -X POST http://127.0.0.1:3200/api/triage -H "Authorization: Bearer $TOKEN" \
+            -F 'message=my father has chest pain and cannot breathe near Howrah station' > /tmp/keytriage.json
+          grep -q '"severity":"CRITICAL"' /tmp/keytriage.json
+          grep -q '"workspace"' /tmp/keytriage.json
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3200/api/triage -H 'Authorization: Bearer snl_live_invalid' -F 'message=fire')" = "401"
+          curl -sS -b /tmp/jar.txt -X POST http://127.0.0.1:3200/api/workspace/plan \
+            -H 'Content-Type: application/json' -H 'Origin: http://127.0.0.1:3200' -d '{"plan":"pilot"}' > /dev/null
+          test "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/jar.txt -X POST http://127.0.0.1:3200/api/triage \
+            -H 'Origin: http://127.0.0.1:3200' -F 'message=fire in the market')" = "402"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/jar.txt -X POST http://127.0.0.1:3200/api/workspace/plan \
+            -H 'Content-Type: application/json' -H 'Sec-Fetch-Site: cross-site' -d '{"plan":"standard"}')" = "403"
+          kill "$(cat /tmp/ws.pid)"
+      - name: Edge-case suite (87 assertions)
+        run: |
+          sleep 2; kill "$(cat /tmp/ws.pid)" 2>/dev/null || true
+          npm start -- --port 3400 & echo $! > /tmp/edge.pid
+          for i in $(seq 1 40); do
+            curl -fsS http://127.0.0.1:3400/api/health > /dev/null && break
+            sleep 1
+          done
+          SENTINEL_TEST_BASE=http://127.0.0.1:3400 node scripts/edge-cases.mjs
+          kill "$(cat /tmp/edge.pid)"
+      - name: Forensic parser self-test
+        run: npm run test:forensics
+      - name: Public surface stays vendor-neutral
+        run: |
+          npm start -- --port 3300 & echo $! > /tmp/pub.pid
+          for i in $(seq 1 40); do
+            curl -fsS http://127.0.0.1:3300/api/health > /dev/null && break
+            sleep 1
+          done
+          for page in / /pricing /check /sign-up /sign-in /privacy /terms; do
+            if curl -fsS "http://127.0.0.1:3300$page" | grep -qiE 'gemini|promptwars'; then
+              echo "vendor/marketing leak on $page"; exit 1
+            fi
+          done
+          kill "$(cat /tmp/pub.pid)"

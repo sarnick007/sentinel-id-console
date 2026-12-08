@@ -7,14 +7,14 @@ export default function NotFound() {
         <span className="eyebrow">404 / route not found</span>
         <h1 style={{ fontSize: 22 }}>That page does not exist.</h1>
         <p className="muted" style={{ fontSize: 14 }}>
-          The bridge is still up. Head back to the landing page or open the officer console.
+          The platform is still up. Head back to the landing page, or sign in to your workspace.
         </p>
         <div className="row">
           <Link className="btn primary" href="/">
             Landing page
           </Link>
-          <Link className="btn ghost" href="/console">
-            Officer console
+          <Link className="btn ghost" href="/pricing">
+            Pricing
           </Link>
         </div>
       </div>

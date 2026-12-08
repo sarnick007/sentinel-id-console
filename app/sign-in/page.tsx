@@ -6,16 +6,17 @@ import { runtimeConfig } from '@/lib/env'
 export const dynamic = 'force-dynamic'
 
 export const metadata = {
-  title: 'Officer sign-in · SENTINEL-ID',
-  description: 'Sign in to the SENTINEL-ID evidence-first screening console.',
+  title: 'Sign in',
+  description: 'Sign in to your SENTINEL-ID workspace.',
 }
 
 export default async function SignInPage() {
   const session = await getSession()
-  if (session) redirect('/')
+  if (session) redirect('/console')
   const config = runtimeConfig()
   return (
     <AuthForm
+      mode="sign-in"
       accountsEnabled={config.databaseConfigured && !config.sessionSecretEphemeral}
       demoEnabled={config.allowDemoLogin}
     />

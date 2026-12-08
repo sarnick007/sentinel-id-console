@@ -225,3 +225,69 @@ capability flags — never secret values.
 This is the core claim of the product made falsifiable: a confident model cannot
 manufacture a "genuine" verdict, and a single model observation cannot manufacture
 a fraud verdict.
+
+
+---
+
+## 12. File-level forgery analysis (added in the India release)
+
+The fraud control that matters most in an Indian KYC or relief desk is not "did a
+model read the text correctly" — it is **"was this file edited after it was issued"**.
+That question is answered in code, and a model cannot overrule it.
+
+### What is checked, and what it catches
+
+| Check | Reads | Catches |
+| --- | --- | --- |
+| `jpeg-segments` | JPEG marker chain | A re-encoded or composited image (fewer segments than a camera writes) |
+| `jpeg-quantisation` | DQT luminance anchors | Non-standard tables written by an editor or a resave |
+| `jpeg-adobe` | APP14 marker | Adobe export tooling touched the file (context, not proof) |
+| `png-editor` / `webp-xmp` | `tEXt`/`iTXt`/XMP blocks | The editor named itself in the file |
+| `png-trailing` | Bytes after `IEND` | A hidden payload appended to an image |
+| `pdf-revisions` | Count of `%%EOF` markers | A certificate edited after issue (each incremental save adds one) |
+| `pdf-producer` | `/Producer`, `/Creator`, XMP `CreatorTool` | Photoshop/Illustrator/Canva named as the producing system |
+| `pdf-active` | `/JavaScript`, `/EmbeddedFiles` | Active content: not a forgery, an attack |
+| `exif-editor` | EXIF `Software` tag | Highest-confidence single metadata signal |
+| `exif-date` | EXIF capture date vs printed dates | A photo reused on a newer document |
+| `screen-ratio` | Aspect ratio against device ratios | A screenshot presented as a document |
+| `compression-flatness` | Bytes per pixel | A rendered template rather than a photograph |
+| `polyglot-html` / `-pdf` / `-zip` | Embedded signatures | Polyglot files designed to pass a naive type check |
+| `duplicate-exact` / `-near` | SHA-256 + 64-bucket byte histogram, per workspace | The same file, or an edited copy, already screened |
+| `aadhaar-prefix` | First digit of the 12-digit number | A syntactically impossible Aadhaar number |
+| `mrz-crosscheck` | ICAO 9303 check digits | A passport number that does not add up |
+
+### How the result is fused
+
+- **One high-severity signal** → `MANUAL_REVIEW`, confidence capped at 62.
+- **Two high-severity signals**, or one plus any model tamper indicator →
+  `LIKELY_FAKE`.
+- **Band `strong`** (≥2 high signals) → confidence capped at **30**, regardless of
+  what the model says.
+- A forensically clean file **still cannot** be called `GENUINE` without a passing
+  identifier check (MRZ, Verhoeff, PAN/EPIC) and a model that agrees.
+
+This is the same invariant as before, extended: *the model is advice; the file is
+evidence; the human decides.*
+
+### Privacy properties of this layer
+
+- No bytes are stored. The duplicate ledger keeps a SHA-256, a 64-bucket byte
+  histogram and the file size, scoped to one workspace and capped at 200 entries.
+- The public checker gets an ephemeral per-IP workspace, so it can detect a
+  duplicate without linking the check to a person or an account.
+- No file content, filename or extracted field is ever written to logs.
+
+### Test coverage
+
+`npm run test:forensics` asserts 19 parser outcomes (no server needed).
+`npm test` runs 87 end-to-end assertions including: EXIF detection, multi-revision
+PDF escalation to `LIKELY_FAKE`, clean-file non-alarm, duplicate detection, hostile
+uploads (text-as-JPEG, GIF, empty body, polyglot HTML), cross-site rejection, quota
+gating (402 not 500), API-key scoping, and prompt-injection resistance.
+
+### Honest limits
+
+These checks detect **file-level tampering**. They do not detect a physically forged
+document photographed cleanly, a genuine document presented by the wrong person, or a
+re-printed photocopy with no digital history. Each of those needs the issuer or a
+human examiner, and the UI says so on the same screen as the verdict.

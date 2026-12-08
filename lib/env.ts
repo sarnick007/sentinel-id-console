@@ -34,7 +34,7 @@ export type RuntimeConfig = {
   sessionSecretConfigured: boolean
   sessionSecretEphemeral: boolean
   sessionTtlSeconds: number
-  /** AI Gateway credential presence (Gemini models are routed through it). */
+  /** Assist-model credential presence (routed through the AI Gateway). */
   aiConfigured: boolean
   primaryModel: string
   fallbackModel: string

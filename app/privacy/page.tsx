@@ -35,7 +35,7 @@ export default function PrivacyPage() {
 
         <h2>Model processing</h2>
         <p>
-          Inputs may be sent to Gemini (Google) for extraction and classification. Do not upload documents or describe
+          Inputs may be sent to a third-party assist-model provider for extraction and classification. Do not upload documents or describe
           situations you are not authorised to process. In an operational deployment, configure a model endpoint inside your
           own trust boundary if your data-protection obligations require it.
         </p>

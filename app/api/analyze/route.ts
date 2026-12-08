@@ -5,22 +5,33 @@ import {
   ALLOWED_MIME,
   DOCUMENT_RULES,
   MAX_UPLOAD_BYTES,
+  DOCUMENT_LABELS,
   classifyDocumentEvidence,
   deterministicChecks,
+  extractPrintedDates,
   preflight,
   runLocalOcr,
+  validateMrzCheckDigits,
   transcriptionPrompt,
   transcriptionSchema,
   type OcrOutcome,
 } from '@/lib/documents'
 import { fuseAssessment, type ModelAssessment } from '@/lib/fusion'
+import {
+  byteHistogram,
+  checkDuplicates,
+  contentHash,
+  runForensics,
+} from '@/lib/forensics'
 import { jsonError, jsonOk, safeFileLabel, clientKey, isCrossSiteMutation } from '@/lib/http'
 import { decodeQrPayload, verificationFromPayload } from '@/lib/qr-verification'
 import { documentTypeSchema } from '@/lib/schemas'
-import { getSession } from '@/lib/session'
+import { getSession, type SessionUser } from '@/lib/session'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { runtimeConfig } from '@/lib/env'
-import { sharedState } from '@/lib/store'
+import { sharedState, type ApiKeyRecord, type WorkspaceRecord } from '@/lib/store'
+import { authenticateBearer, checkQuota, guestWorkspace, recordUsage, workspaceFor } from '@/lib/workspace'
+import { getPlan } from '@/lib/plans'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -78,19 +89,76 @@ function toModelAssessment(raw: ModelSchema): ModelAssessment {
   }
 }
 
-export async function POST(request: Request) {
+/** Count one screening and report the resulting usage back to the caller. */
+function meterScreening(workspace: WorkspaceRecord) {
+  const usage = recordUsage(workspace, 'screening')
+  return {
+    id: workspace.id,
+    plan: workspace.plan,
+    screening: { used: usage.used, limit: usage.limit },
+  }
+}
+
+/** Screening pipeline shared by the officer console and the public checker. */
+async function runScreening(request: Request, options: { anonymous: boolean }): Promise<Response> {
   if (isCrossSiteMutation(request)) {
     return jsonError(403, 'FORBIDDEN_ORIGIN', 'Cross-site request rejected.')
   }
-  const session = await getSession()
-  if (!session) return jsonError(401, 'UNAUTHORIZED', 'Sign in to run a document screening.')
+  const config = runtimeConfig()
 
-  const limit = checkRateLimit(`analyze:${session.id}:${clientKey(request)}`, 20, 60_000)
+  // Two ways in: a machine client with a workspace API key, or a signed-in
+  // officer. Both are metered against the same workspace quota.
+  const authHeader = request.headers.get('authorization')
+  let api: { workspace: WorkspaceRecord; key: ApiKeyRecord } | null = null
+  let session: SessionUser | null = null
+  // The public checker has no account: it gets a short-lived, per-IP workspace
+  // so metering and duplicate detection still work, but nothing is persisted.
+  let anonymousWorkspace: WorkspaceRecord | null = null
+
+  if (authHeader) {
+    const bearer = authenticateBearer(authHeader)
+    if (!bearer.ok) return jsonError(bearer.status, bearer.code, bearer.message)
+    if (!bearer.key.scopes.includes('screen')) {
+      return jsonError(403, 'SCOPE_MISSING', 'This API key is not allowed to run screenings.')
+    }
+    api = { workspace: bearer.workspace, key: bearer.key }
+  } else {
+    session = await getSession()
+    if (!session) {
+      if (!options.anonymous) return jsonError(401, 'UNAUTHORIZED', 'Sign in to run a document screening.')
+      if (!config.allowPublicDemo) {
+        return jsonError(401, 'UNAUTHORIZED', 'The public checker is disabled on this deployment. Sign in to continue.')
+      }
+      anonymousWorkspace = guestWorkspace(clientKey(request))
+    }
+  }
+
+  const workspace: WorkspaceRecord = api
+    ? api.workspace
+    : anonymousWorkspace ?? workspaceFor(session as SessionUser)
+  const actor = api ? `api:${api.key.id}` : session ? session.id : `guest:${clientKey(request)}`
+
+  // A whole office or hospital can sit behind one NAT address, so the public
+  // checker is limited per visitor-IP but at a rate that does not punish a shared link.
+  const limit = checkRateLimit(`analyze:${actor}:${clientKey(request)}`, options.anonymous ? 15 : 20, 60_000)
   if (!limit.ok) {
     return jsonError(429, 'RATE_LIMITED', 'Too many screenings in a short window. Wait a moment and retry.', `Retry after ${limit.retryAfterSeconds}s.`)
   }
 
-  const config = runtimeConfig()
+  // Quota is a billing gate, not a security control: it is checked before OCR
+  // and model spend so a capped workspace cannot cost the operator money.
+  if (!options.anonymous) {
+    const quota = checkQuota(workspace, 'screening')
+    if (!quota.ok) {
+      return jsonError(
+        402,
+        'PLAN_QUOTA_EXCEEDED',
+        `This workspace has used ${quota.line.used} of ${quota.line.limit} ${quota.line.label.toLowerCase()} on the ${getPlan(workspace.plan).name} plan.`,
+        'Upgrade the plan or wait for the next billing period.',
+      )
+    }
+  }
+
   const declaredLength = Number(request.headers.get('content-length') ?? 0)
   if (Number.isFinite(declaredLength) && declaredLength > MAX_UPLOAD_BYTES + 512 * 1024) {
     return jsonError(413, 'PAYLOAD_TOO_LARGE', 'Upload exceeds the 10 MB limit.')
@@ -126,7 +194,7 @@ export async function POST(request: Request) {
   if (evidence.mismatchedType) {
     const label = documentType.data.replace(/-/g, ' ')
     appendAudit({
-      actor: session.id,
+      actor,
       action: 'SCREENING_BLOCKED',
       detail: `Document type mismatch: selected ${label}, filename/evidence suggested ${evidence.mismatchedType}`,
     })
@@ -180,7 +248,10 @@ export async function POST(request: Request) {
   // If local OCR could not run, ask the vision model for a verbatim
   // transcription. Self-verifying checks (MRZ, Verhoeff, PAN/EPIC) then run on
   // that text — a hallucinated number fails the checksum, which is the point.
-  const transcriptionAvailable = aiStatus() === 'ready' && file.type.startsWith('image/')
+  // The public checker never spends model budget: it is a free service, and a
+  // paid per-call model behind an unauthenticated endpoint is a denial-of-wallet
+  // risk. It runs the full deterministic + forensic pipeline instead.
+  const transcriptionAvailable = !options.anonymous && aiStatus() === 'ready' && file.type.startsWith('image/')
   let modelText = ''
   let transcriptionNote: string | undefined
   if (transcriptionAvailable) {
@@ -197,6 +268,32 @@ export async function POST(request: Request) {
     }
   }
 
+  // File forensics run on the raw bytes, before any model judgement. The
+  // duplicate check is scoped to this workspace and stores no file content.
+  const histogram = byteHistogram(bytes)
+  const duplicates = checkDuplicates(workspace.id, contentHash(bytes), histogram, bytes.length)
+  const printedDates = extractPrintedDates(`${ocr.text}\n${modelText}`)
+  const mrzForForensics = documentType.data === 'passport' ? validateMrzCheckDigits(`${ocr.text}\n${modelText}`) : undefined
+  const documentNumber =
+    documentType.data === 'aadhaar'
+      ? /\b\d{4}\s?\d{4}\s?\d{4}\b/.exec(`${ocr.text}\n${modelText}`)?.[0]?.replace(/\s/g, '') ?? null
+      : documentType.data === 'pan-card'
+        ? /\b[A-Z]{5}[0-9]{4}[A-Z]\b/.exec(`${ocr.text}\n${modelText}`.toUpperCase())?.[0] ?? null
+        : null
+
+  const forensics = runForensics({
+    documentType: documentType.data,
+    bytes,
+    declaredType: file.type,
+    dimensions: preflightResult.dimensions,
+    filename,
+    duplicate: duplicates,
+    text: `${ocr.text}\n${modelText}`,
+    printedDates,
+    mrz: mrzForForensics,
+    documentNumber,
+  })
+
   const qr = verificationFromPayload(qrDecoded.payload, qrDecoded.reason, documentType.data, `${ocr.text}\n${modelText}`)
   const combinedText = `${ocr.text}\n${modelText}`
   const checks = deterministicChecks(documentType.data, ocr.text, preflightResult, modelText)
@@ -212,8 +309,11 @@ export async function POST(request: Request) {
   const ocrWarning = ocr.unavailableReason ?? (ocr.languages === 'timeout' ? 'Local OCR exceeded the on-node time budget.' : undefined)
   if (ocrWarning) blockers.push(`Local OCR was unavailable: ${ocrWarning}`)
 
-  if (aiStatus() === 'unconfigured') {
-    aiUnavailableReason = 'Gemini is not configured on this deployment (set GOOGLE_GENERATIVE_AI_API_KEY or AI_GATEWAY_API_KEY). Showing deterministic evidence only.'
+  if (options.anonymous) {
+    aiUnavailableReason =
+      'Public check: file-level forensics and deterministic checks only. Sign in for the visual review stage.'
+  } else if (aiStatus() === 'unconfigured') {
+    aiUnavailableReason = 'No assist-model credential is configured on this deployment. Showing deterministic evidence only.'
   } else {
     const ocrSnippet = (ocr.text || modelText)
       ? `on-node OCR: ${ocr.text ? ocr.text.slice(0, 2500) : '[unavailable]'}\nmodel transcription (unverified): ${modelText ? modelText.slice(0, 2500) : '[none]'}`
@@ -241,7 +341,7 @@ Apply these document-specific checks: ${DOCUMENT_RULES[documentType.data].join('
       // Prefer the provider-specific, actionable reason (bad key, quota, model).
       aiUnavailableReason =
         aiDiagnostics().lastFailureReason ??
-        'Gemini did not return a structured assessment within the response budget. Deterministic evidence is shown instead.'
+        'The assist model did not return a structured assessment within the response budget. Deterministic evidence is shown instead.'
     }
   }
 
@@ -255,10 +355,12 @@ Apply these document-specific checks: ${DOCUMENT_RULES[documentType.data].join('
     model,
     modelMeta,
     aiUnavailableReason,
+    forensics,
+    documentLabel: DOCUMENT_LABELS[documentType.data],
   })
 
   appendAudit({
-    actor: session.id,
+    actor,
     action: 'SCREENING_COMPLETED',
     detail: `${documentType.data} · ${fused.verdict} · evidence ${fused.confidence}% · risk ${fused.riskLevel} · ${(Date.now() - startedAt)}ms · hash ${preflightResult.sha256.slice(0, 12)}`,
   })
@@ -282,8 +384,31 @@ Apply these document-specific checks: ${DOCUMENT_RULES[documentType.data].join('
       transcriptionCharacters: modelText.length,
       transcriptionNote,
     },
+    forensics: {
+      score: forensics.score,
+      band: forensics.band,
+      summary: forensics.summary,
+      techniques: forensics.techniques,
+      editChain: forensics.editChain,
+      checks: forensics.checks,
+      duplicate: duplicates,
+    },
     latencyMs: Date.now() - startedAt,
     retention: 'none',
     meta: { mode: config.mode, ai: aiStatus(), modelConfigured: config.primaryModel, diagnostics: aiDiagnostics() },
+    workspace: meterScreening(workspace),
   })
+}
+
+/** Officer console, API clients and signed-in sessions. */
+export async function POST(request: Request) {
+  return runScreening(request, { anonymous: false })
+}
+
+/**
+ * Public checker entry point. Same pipeline, but a visitor without an account is
+ * accepted and given an ephemeral, per-IP workspace.
+ */
+export async function publicScreening(request: Request) {
+  return runScreening(request, { anonymous: true })
 }
